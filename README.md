@@ -19,9 +19,19 @@ updraft, semicolon throw. Hold back to block (20% chip). Best of three rounds,
 100 HP, 60-second clock.
 
 Play it: open `game/index.html` in desktop Chrome (no network, no build step).
+Verified in the headless Chromium shell (Playwright `chromium_headless_shell`)
+over local HTTP: real CDP keyboard input drives both players through a full
+bout to the win screen, and `?selftest=1` exercises movement, all six moves,
+blocking, round end and the win screen. The desktop Chrome binary on this
+machine refuses to launch from the shell (Hatch WebGL domain policy), so no
+desktop-Chrome run was possible here; the headless-shell run above is the
+verification that stands.
 Screenshots in `screenshots/` are real renders of this build. `main.ts` hands
 the game in: it copies `game/` and `screenshots/` to the output directory and
-writes `dossier.json` with the vendored make.fun library.
+writes `dossier.json` with the vendored make.fun library. The four screenshots
+are pause frames of one shared replay (`?shot=` in `game/src/shots.js`):
+neutral, lob, slam, ko — one bout, so Cinder's health falls 100 → 88 → 72
+across the set while Squall's ribbon cut connects in the lob frame.
 
 ## Source outline
 

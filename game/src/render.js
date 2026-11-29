@@ -180,9 +180,11 @@ class StageRenderer {
     }
   }
 
-  // A fighter lying on the ground after a KO: torso horizontal on the
-  // salt, head at the far end, legs stretched out, one arm flung wide.
-  // The body lies along the knockback direction (away from the winner).
+  // A fighter lying on the ground after a KO: a body with volume, not a
+  // flat bar. The torso is a wedge — deep at the chest, tapering to the
+  // hips — the knees stay bent with one foot planted, and one arm is
+  // flung out across the salt. The body lies along the knockback
+  // direction (away from the winner).
   drawDownFighter(ctx, f, game) {
     const p = f.palette;
     const x = f.x, feet = f.y;
@@ -190,54 +192,75 @@ class StageRenderer {
     const hx = x + fall * -58; // head end: away from the winner
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#23211e';
-    // Legs stretched out toward the winner's side, slightly apart.
+    // Bent legs: each leg runs hip to knee to foot, one knee jacked up
+    // high, the other folded flat, so the fall reads as a body and not
+    // a plank. Boots at the feet.
+    const hipX = x + fall * 52;
+    const knee1X = hipX + fall * 22, knee1Y = feet - 34;
+    const knee2X = hipX + fall * 30, knee2Y = feet - 14;
     ctx.strokeStyle = p.dark;
-    ctx.lineWidth = 11;
+    ctx.lineWidth = 12;
     ctx.beginPath();
-    ctx.moveTo(x + fall * 52, feet - 8);
-    ctx.lineTo(x + fall * 96, feet - 4);
-    ctx.moveTo(x + fall * 52, feet - 18);
-    ctx.lineTo(x + fall * 92, feet - 20);
+    ctx.moveTo(hipX, feet - 14);
+    ctx.lineTo(knee1X, knee1Y);
+    ctx.lineTo(knee1X + fall * 26, feet - 26);
+    ctx.moveTo(hipX, feet - 22);
+    ctx.lineTo(knee2X, knee2Y);
+    ctx.lineTo(knee2X + fall * 34, feet - 6);
     ctx.stroke();
-    // Boots.
     ctx.fillStyle = p.dark;
-    ctx.fillRect(x + fall * 92, feet - 12, 14, 9);
-    ctx.fillRect(x + fall * 88, feet - 28, 14, 9);
-    // Torso: long low shape resting on the salt.
+    ctx.fillRect(knee1X + fall * 22, feet - 34, 16, 10);
+    ctx.fillRect(knee2X + fall * 30, feet - 14, 16, 10);
+    // Torso wedge: chest deep at the head end, tapering down to the hips.
     ctx.fillStyle = p.main;
     ctx.strokeStyle = '#23211e';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(x + fall * 58, feet - 4);
-    ctx.lineTo(hx + fall * -6, feet - 30);
-    ctx.lineTo(hx + fall * 6, feet - 32);
-    ctx.lineTo(x + fall * 58, feet - 24);
+    ctx.moveTo(hipX, feet - 6);
+    ctx.lineTo(hx + fall * 10, feet - 40);
+    ctx.lineTo(hx + fall * -8, feet - 38);
+    ctx.lineTo(hipX - fall * 4, feet - 26);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
+    // Belly shading: a darker band along the wedge's lower edge gives
+    // the torso a round side instead of a flat face.
+    ctx.fillStyle = p.dark;
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath();
+    ctx.moveTo(hipX, feet - 6);
+    ctx.lineTo(hx + fall * 10, feet - 40);
+    ctx.lineTo(hx + fall * 4, feet - 28);
+    ctx.lineTo(hipX - fall * 4, feet - 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
     // Head resting on the salt at the far end.
     ctx.fillStyle = p.dark;
-    ctx.beginPath(); ctx.arc(hx, feet - 18, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, feet - 20, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     if (f.id === 'cinder') {
       ctx.fillStyle = p.trim;
       for (let i = 0; i < 3; i++) {
-        ctx.beginPath(); ctx.arc(x + fall * (34 - i * 26), feet - 14, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + fall * (34 - i * 26), feet - 16, 3.5, 0, Math.PI * 2); ctx.fill();
       }
     } else {
       ctx.fillStyle = p.trim;
       ctx.beginPath();
-      ctx.moveTo(hx - 13, feet - 26); ctx.lineTo(hx + 13, feet - 26); ctx.lineTo(hx, feet - 42);
+      ctx.moveTo(hx - 13, feet - 28); ctx.lineTo(hx + 13, feet - 28); ctx.lineTo(hx, feet - 44);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillStyle = p.light;
-      ctx.fillRect(x + fall * 8, feet - 26, 16, 12);
-      ctx.strokeRect(x + fall * 8, feet - 26, 16, 12);
+      ctx.fillRect(x + fall * 8, feet - 28, 16, 12);
+      ctx.strokeRect(x + fall * 8, feet - 28, 16, 12);
     }
-    // One arm flung out across the salt.
+    // One arm flung out across the salt, elbow bent, hand open on the flat.
     ctx.strokeStyle = p.main;
     ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.moveTo(x - fall * 10, feet - 20);
-    ctx.lineTo(x - fall * 44, feet - 34);
+    ctx.moveTo(x - fall * 10, feet - 22);
+    ctx.lineTo(x - fall * 34, feet - 38);
+    ctx.lineTo(x - fall * 52, feet - 30);
     ctx.stroke();
+    ctx.fillStyle = p.dark;
+    ctx.beginPath(); ctx.arc(x - fall * 54, feet - 29, 6, 0, Math.PI * 2); ctx.fill();
   }
 
   drawFighter(ctx, f, game) {
@@ -429,32 +452,30 @@ class StageRenderer {
       ctx.lineTo(x - w / 2 - 4, feet - 36);
     }
     ctx.stroke();
-    // White hit flash over the body, clipped to the body's own silhouette
-    // so it never reads as a pale rectangle behind the fighter.
+    // Hit flash that keeps the fighter recognisable: a thin warm wash
+    // over the body plus a bright ember rim traced round its outline.
+    // The core colour is never painted over, so Squall stays teal even
+    // at full flash and never washes out against the pale salt.
     if (f.flashFrames > 0) {
+      const k = f.flashFrames / 6;
       ctx.save();
       this.bodyPath(ctx, f);
       ctx.clip();
-      ctx.globalAlpha = 0.65 * (f.flashFrames / 6);
-      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.30 * k;
+      ctx.fillStyle = '#ffb347';
       ctx.fillRect(x - w / 2 - 8, top - 26, w + 16, h + 26);
+      ctx.restore();
+      ctx.save();
+      this.bodyPath(ctx, f);
+      ctx.globalAlpha = 0.9 * k;
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 5;
+      ctx.stroke();
       ctx.restore();
       ctx.globalAlpha = 1;
     }
-    // Name tag under the fighter, drawn unrotated: a leaning body with a
-    // leaning label reads as a rendering bug, not a hit reaction.
-    ctx.restore();
-    ctx.save();
-    if (game.rounds.phase !== 'roundEnd' && game.state !== 'win') {
-      ctx.font = 'bold 15px monospace';
-      const label = f.name;
-      const labelW = ctx.measureText(label).width + 16;
-      ctx.fillStyle = '#23211e';
-      ctx.fillRect(x - labelW / 2, feet + 10, labelW, 22);
-      ctx.fillStyle = '#f4f1e6';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, x, feet + 26);
-    }
+    // No foot-level name chips: the HUD already names both fighters, and
+    // a chip under the feet gets clipped by shockwave rings and dust.
     ctx.restore();
   }
 
@@ -504,13 +525,14 @@ class StageRenderer {
       // Telegraph, drawn last so it sits on top: a dashed ring on the
       // landing spot while the ember is in the air, fading for a few
       // frames after it ignites. The ring is wider than the fire patch
-      // so it stays visible around the flames.
+      // so it stays visible around the flames, and dark ember so it
+      // reads against the pale salt instead of washing into it.
       if (!pr.landed || pr.life < 20) {
         const teleA = pr.landed ? 0.7 * (1 - pr.life / 20) : 0.55 + 0.25 * Math.sin(pr.life * 0.3);
         ctx.save();
         ctx.globalAlpha = Math.max(0, teleA);
-        ctx.strokeStyle = '#ff7a1a';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#8a3d00';
+        ctx.lineWidth = 4;
         ctx.setLineDash([8, 6]);
         ctx.beginPath(); ctx.ellipse(pr.landX, GROUND_Y + 6, 68, 14, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
@@ -710,13 +732,21 @@ class StageRenderer {
     } else if (phase === 'roundEnd') {
       const winner = game.rounds.roundWinner;
       if (winner) {
-        ctx.fillStyle = 'rgba(35, 33, 30, 0.5)';
-        ctx.fillRect(0, 270, 1280, 110);
-        ctx.fillStyle = winner.id === 'cinder' ? '#ff7a1a' : '#2ec4b6';
+        // No banner bar behind the text: the headline and the K.O. line
+        // sit straight on the stage, each with a dark outline so it
+        // holds against sky and salt alike — the orange headline would
+        // sink into the dusk horizon without one.
         ctx.font = 'bold 56px monospace';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = '#23211e';
+        ctx.strokeText(`${winner.name} WINS THE ROUND`, 640, 330);
+        ctx.fillStyle = winner.id === 'cinder' ? '#ff7a1a' : '#2ec4b6';
         ctx.fillText(`${winner.name} WINS THE ROUND`, 640, 330);
-        ctx.fillStyle = '#f4f1e6';
         ctx.font = '22px monospace';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#23211e';
+        ctx.strokeText(game.rounds.roundEndReason, 640, 366);
+        ctx.fillStyle = '#ffffff';
         ctx.fillText(game.rounds.roundEndReason, 640, 366);
       }
     } else if (game.state === 'win') {
