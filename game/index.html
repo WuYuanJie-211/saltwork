@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SALTWORK — a two-player fighting game</title>
+<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #23211e; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #game {
+    display: block;
+    width: min(100vw, 177.78vh);
+    height: min(100vh, 56.25vw);
+    image-rendering: auto;
+    touch-action: none;
+    background: #3d3a52;
+  }
+  #selftest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" aria-label="SALTWORK: Cinder versus Squall, a two-player fighting game on a salt flat at dusk"></canvas>
+<p id="selftest" role="status" aria-live="polite"></p>
+<script src="./src/move-table.js"></script>
+<script src="./src/input.js"></script>
+<script src="./src/audio.js"></script>
+<script src="./src/fighters.js"></script>
+<script src="./src/render.js"></script>
+<script src="./src/rounds.js"></script>
+<script src="./src/shots.js"></script>
+<script src="./src/main.js"></script>
+</body>
+</html>

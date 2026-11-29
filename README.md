@@ -13,11 +13,10 @@ with a coal shovel, against Squall, the tall kite-runner with a ribbon-blade of
 torn sailcloth. Ember orange + brass vs sea teal + chalk white, on a desaturated
 ivory and graphite stage. Best of three rounds, 100 HP, 60-second clock.
 
-Controls — Cinder: WASD to move, F shovel sweep, G cinder lob, H furnace slam.
-Squall: arrow keys to move, comma ribbon cut, period gust dash, slash updraft.
-Hold back to block (20% chip). Throw at close range. Click the drifting salt
-spark to call a geyser on the marked spot — it hurts whoever stands there,
-clicker included.
+Controls — Cinder: WASD to move, F shovel sweep, G cinder lob, H furnace slam,
+R throw. Squall: arrow keys to move, comma ribbon cut, period gust dash, slash
+updraft, semicolon throw. Hold back to block (20% chip). Best of three rounds,
+100 HP, 60-second clock.
 
 Play it: open `game/index.html` in desktop Chrome (no network, no build step).
 Screenshots in `screenshots/` are real renders of this build. `main.ts` hands
@@ -26,8 +25,14 @@ writes `dossier.json` with the vendored make.fun library.
 
 ## Source outline
 
-- `game/index.html` — page shell, fixed 1280x720 canvas, single classic script
-- `game/game.js` — fixed-timestep loop, input, fighters, moves, hitboxes, rounds
-- `main.ts` — entrypoint: copies `game/` + `screenshots/` to the output dir,
-  writes `dossier.json` via `vendor/makefun-game.ts`
+- `game/index.html` — page shell, fixed 1280x720 canvas, classic scripts in load order
+- `game/src/move-table.js` — MoveTable: the six moves as data (key, range, damage, startup/active/recovery frames) + universal combat numbers
+- `game/src/input.js` — InputSystem: one held/pressed key set fed by the keyboard or by the screenshot replay
+- `game/src/audio.js` — SoundSynth: WebAudio synth patches (hit thud, block clink, KO boom, lob whoosh, updraft whistle), no audio files
+- `game/src/fighters.js` — Fighter: body, state machine (idle/walk/attack/hitstun/blockstun/launched/down), throw, blocking with chip damage; Hitbox: front-edge + range reach test
+- `game/src/render.js` — StageRenderer: dusk salt-flat stage, canvas-path fighters (wide low Cinder, tall narrow Squall), water-film reflections, attack VFX arcs drawn to exactly each move's hitbox length, segmented iron pressure-gauge health bars, timer + round pips, title / round / KO / win overlays
+- `game/src/rounds.js` — RoundManager: intro, 60-second clock, KO/timeout, slow-motion knockdown, round pips, best-of-three match end
+- `game/src/shots.js` — ShotReplay: `?shot=` runs a seeded fixed-timestep replay of a scripted exchange and holds one frame (neutral, lob, slam, ko)
+- `game/src/main.js` — SaltworkGame: fixed 60 fps loop, projectiles (lobbed ember), particles, screen shake + white flash, title/fight/win states, `?selftest=` headless play-test
+- `main.ts` — entrypoint: copies `game/` + `screenshots/` to the output dir, verifies the caps, writes `dossier.json` via `vendor/makefun-game.ts`
 - `vendor/makefun-game.ts` — kit library, copied unchanged
