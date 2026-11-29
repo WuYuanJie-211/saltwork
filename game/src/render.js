@@ -39,6 +39,8 @@ class StageRenderer {
     this.drawParticles(ctx, game);
     for (const f of [game.p1, game.p2]) this.drawFighter(ctx, f, game);
     this.drawAttackFx(ctx, game);
+    this.drawSpark(ctx, game);
+    this.drawGeyser(ctx, game);
     ctx.restore();
     this.drawHud(ctx, game);
     this.drawOverlays(ctx, game);
@@ -52,12 +54,112 @@ class StageRenderer {
     // The SLAM! banner goes on last of all: above both fighters' heads,
     // above the flash wash, so no body can ever cut it in half.
     this.drawSlamBanner(ctx, game);
+    // A clash gets its own banner instead of the slam one.
+    this.drawClashBanner(ctx, game);
+  }
+
+  // The drifting salt spark: a small glowing coal with a pulsing ring, so
+  // it reads as something to click even at thumbnail size. It is only
+  // drawn while it drifts; once clicked it is spent until it comes back.
+  drawSpark(ctx, game) {
+    const s = game.spark;
+    if (!s || s.state !== 'drift') return;
+    const pulse = 0.6 + 0.4 * Math.sin(game.frameCount * 0.15);
+    const halo = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, 34);
+    halo.addColorStop(0, `rgba(255, 240, 180, ${0.85 * pulse})`);
+    halo.addColorStop(0.5, `rgba(255, 200, 90, ${0.35 * pulse})`);
+    halo.addColorStop(1, 'rgba(255, 200, 90, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath(); ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(255, 210, 63, ${0.9 * pulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 13 + 3 * pulse, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // The geyser: a telegraph ring on the marked spot while it charges, then
+  // a tall plume of torn salt while it erupts.
+  drawGeyser(ctx, game) {
+    const g = game.spark && game.spark.geyser;
+    if (!g) return;
+    if (g.state === 'telegraph') {
+      const pulse = 0.55 + 0.3 * Math.sin(g.frames * 0.4);
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#8a3d00';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.ellipse(g.x, GROUND_Y + 6, 68, 14, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      // Pulsing amber heart inside the ring, plus chevrons pointing down
+      // at the spot so the mark reads as a warning, not decoration.
+      ctx.fillStyle = `rgba(255, 140, 40, ${0.5 * pulse})`;
+      ctx.beginPath(); ctx.ellipse(g.x, GROUND_Y + 6, 34, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(138, 61, 0, ${0.9 * pulse})`;
+      for (let i = 0; i < 3; i++) {
+        const cy = GROUND_Y - 52 - i * 18;
+        ctx.beginPath();
+        ctx.moveTo(g.x - 12, cy);
+        ctx.lineTo(g.x + 12, cy);
+        ctx.lineTo(g.x, cy + 12);
+        ctx.closePath(); ctx.fill();
+      }
+    } else if (g.state === 'erupt') {
+      // A plume of torn salt: stacked soft ellipses rising from the mark,
+      // growing over the first frames and leaning slightly with the wind.
+      // Narrow and translucent enough that a fighter caught in it still
+      // shows through — the plume must not swallow the victim.
+      const h = Math.min(220, 14 + g.frames * 12);
+      for (let i = 0; i < 6; i++) {
+        const k = i / 6;
+        const py = GROUND_Y - 20 - k * h;
+        const rx = 18 + k * 26;
+        ctx.fillStyle = `rgba(244, 241, 230, ${0.62 - k * 0.38})`;
+        ctx.beginPath(); ctx.ellipse(g.x + k * 18 - 6, py, rx, 16 + k * 7, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.beginPath(); ctx.ellipse(g.x + 8, GROUND_Y - h - 14, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // CLASH! banner: white with a dark outline, above both fighters' heads,
+  // drawn last so it sits above the clash flash. A white starburst marks
+  // the impact point between the two fighters.
+  drawClashBanner(ctx, game) {
+    if (!game.clash || !game.clash.active) return;
+    const midX = (game.p1.x + game.p2.x) / 2;
+    const topY = Math.min(game.p1.y - game.p1.height, game.p2.y - game.p2.height);
+    const midY = (game.p1.y + game.p2.y) / 2 - 90;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.4;
+      ctx.beginPath();
+      ctx.moveTo(midX + Math.cos(a) * 14, midY + Math.sin(a) * 14);
+      ctx.lineTo(midX + Math.cos(a) * 52, midY + Math.sin(a) * 52);
+      ctx.stroke();
+    }
+    ctx.font = 'bold 72px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#23211e';
+    ctx.strokeText('CLASH!', midX, topY - 36);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('CLASH!', midX, topY - 36);
+    ctx.restore();
   }
 
   // 64px SLAM! banner with a 4px dark outline, centred above both
   // fighters' heads while a slam is connecting.
   drawSlamBanner(ctx, game) {
     if (game.rounds.phase !== 'fight') return;
+    if (game.clash && game.clash.active) return; // the clash gets its own banner
     for (const f of [game.p1, game.p2]) {
       if (f.state !== 'attack' || !f.attack || f.attack.id !== 'slam') continue;
       const m = f.attack;
@@ -79,6 +181,12 @@ class StageRenderer {
   }
 
   drawStage(ctx, game) {
+    // The second arena: the sluice gates at night, same flat, same
+    // geometry (horizon y=330, ground y=620) so the fight reads the same.
+    if (game.stage === 1) {
+      this.drawStageSluice(ctx, game);
+      return;
+    }
     // Dusk sky: mauve to ember at the horizon (y = 330, just under half
     // the frame so the fighters own the lower half).
     const sky = ctx.createLinearGradient(0, 0, 0, 330);
@@ -124,6 +232,68 @@ class StageRenderer {
     }
     // Water film band just above the ground line.
     ctx.fillStyle = 'rgba(255, 244, 214, 0.18)';
+    ctx.fillRect(0, 598, 1280, 20);
+  }
+
+  // Second stage — SLUICE GATES at night: the same salt flat further down
+  // the drain, under a desaturated indigo sky and a pale moon. The ground
+  // is a darker, cooler salt so Cinder's ember orange and Squall's teal
+  // still read at thumbnail size, and the gates stand well off the action
+  // axis so they never fight the fighters.
+  drawStageSluice(ctx, game) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 330);
+    sky.addColorStop(0, '#1e2233');
+    sky.addColorStop(0.55, '#3d3a55');
+    sky.addColorStop(1, '#6b5570');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 1280, 330);
+    // Pale moon, high and right of the action axis, dimmed.
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#e8e4d2';
+    ctx.beginPath(); ctx.arc(900, 120, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f4f1e6';
+    ctx.beginPath(); ctx.arc(900, 120, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // Sluice gates: tall steel frames with horizontal slats, standing in
+    // the drain channel at both ends of the flat.
+    for (const gx of [110, 1080]) {
+      ctx.fillStyle = '#33363f';
+      ctx.fillRect(gx, 150, 90, 180);
+      ctx.fillStyle = '#23211e';
+      for (let s = 0; s < 5; s++) ctx.fillRect(gx + 8, 168 + s * 32, 74, 10);
+      ctx.fillStyle = '#4a4f5a';
+      ctx.fillRect(gx - 8, 140, 106, 12);
+      ctx.fillRect(gx - 8, 318, 106, 12);
+    }
+    // Low pump house on the horizon, centre-back, behind the exchange.
+    ctx.fillStyle = '#33363f';
+    ctx.fillRect(560, 262, 160, 68);
+    ctx.fillRect(600, 240, 80, 24);
+    ctx.fillStyle = '#6b5570';
+    ctx.fillRect(580, 282, 28, 20);
+    ctx.fillRect(672, 282, 28, 20);
+    // Night salt: darker, cooler ivory, same horizon and ground line.
+    const flat = ctx.createLinearGradient(0, 330, 0, 720);
+    flat.addColorStop(0, '#cfc7b4');
+    flat.addColorStop(0.35, '#b3ab97');
+    flat.addColorStop(1, '#8f8878');
+    ctx.fillStyle = flat;
+    ctx.fillRect(0, 330, 1280, 390);
+    ctx.strokeStyle = '#6b6252';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(1280, GROUND_Y); ctx.stroke();
+    // Cracks (same seeded set as the dusk flat).
+    ctx.strokeStyle = 'rgba(90, 82, 66, 0.35)';
+    ctx.lineWidth = 2;
+    for (const pts of this.cracks) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+    // Moonlit water film band just above the ground line.
+    ctx.fillStyle = 'rgba(200, 210, 235, 0.14)';
     ctx.fillRect(0, 598, 1280, 20);
   }
 
@@ -275,10 +445,20 @@ class StageRenderer {
       ctx.restore();
       return;
     }
-    // Heavy-hit lean: the body tilts 15 degrees away from the attacker.
-    if (f.leanFrames > 0) {
+    // Hit reactions, drawn so they read in a still, not just in code:
+    // a heavy-hit lean, a flinch in hitstun (body jerked back, both arms
+    // thrown up), a tilted, splayed body while launched, and a crouched
+    // guard in blockstun. The lean and the pose stack on a heavy hit.
+    let poseRot = 0;
+    let poseDrop = 0;
+    if (f.state === 'hitstun') poseRot = -dir * 0.16;
+    else if (f.state === 'launched') poseRot = -dir * 0.5;
+    else if (f.state === 'blockstun') poseDrop = 12;
+    if (f.leanFrames > 0) poseRot += -dir * 0.26;
+    if (poseRot !== 0 || poseDrop !== 0) {
+      ctx.translate(0, poseDrop);
       ctx.translate(x, feet);
-      ctx.rotate(-dir * 0.26);
+      ctx.rotate(poseRot);
       ctx.translate(-x, -feet);
     }
     ctx.lineWidth = 4;
@@ -437,6 +617,43 @@ class StageRenderer {
         ctx.beginPath(); ctx.moveTo(x + dir * (w / 2 + 6), top + 8); ctx.lineTo(x + dir * (w / 2 + 6), feet - 8); ctx.stroke();
       }
     }
+    // Reaction extras, drawn after the body so they sit on top of it.
+    if (f.state === 'hitstun') {
+      // Both arms thrown up, hands open: the flinch reads at a glance.
+      ctx.strokeStyle = p.main;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(x + dir * 20, top + 46);
+      ctx.lineTo(x + dir * 52, top - 6);
+      ctx.moveTo(x - dir * 20, top + 46);
+      ctx.lineTo(x - dir * 52, top - 2);
+      ctx.stroke();
+      ctx.fillStyle = p.dark;
+      ctx.beginPath(); ctx.arc(x + dir * 54, top - 8, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x - dir * 54, top - 4, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (f.state === 'launched') {
+      // Limbs splayed wide in the air.
+      ctx.strokeStyle = p.main;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(x + dir * 16, top + 50);
+      ctx.lineTo(x + dir * 58, top + 18);
+      ctx.moveTo(x - dir * 16, top + 50);
+      ctx.lineTo(x - dir * 58, top + 22);
+      ctx.stroke();
+    } else if (f.state === 'blockstun') {
+      // Guard arc: a pale blue shimmer held in front of the body.
+      ctx.strokeStyle = 'rgba(207, 232, 255, 0.95)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(x + dir * (w / 2 + 14), top + 70, 52, -1.2, 1.2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(207, 232, 255, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x + dir * (w / 2 + 14), top + 70, 64, -1.0, 1.0);
+      ctx.stroke();
+    }
     // Warm rim light on the sun side (the sun sits left of the action):
     // a thin ember edge hugging the body's own left outline so the
     // fighters lift off the flat instead of floating a stray line.
@@ -543,9 +760,18 @@ class StageRenderer {
 
   drawParticles(ctx, game) {
     for (const pt of game.particles) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      // Dust and geyser salt are soft ellipses at low opacity, not squares:
+      // a square reads as debris on the pale flat. Sparks stay square.
+      const baseAlpha = pt.alpha !== undefined ? pt.alpha : 1;
+      ctx.globalAlpha = Math.max(0, baseAlpha * (pt.life / pt.maxLife));
       ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+      if (pt.shape === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y, pt.size, pt.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -636,8 +862,8 @@ class StageRenderer {
 
   drawHud(ctx, game) {
     // Segmented iron pressure gauges with rivets.
-    this.drawGauge(ctx, 48, 28, 472, 36, game.p1.hp, COMBAT.maxHp, '#ff7a1a', false, game.p1);
-    this.drawGauge(ctx, 1280 - 48 - 472, 28, 472, 36, game.p2.hp, COMBAT.maxHp, '#2ec4b6', true, game.p2);
+    this.drawGauge(ctx, game, 48, 28, 472, 36, game.p1.hp, COMBAT.maxHp, '#ff7a1a', false, game.p1);
+    this.drawGauge(ctx, game, 1280 - 48 - 472, 28, 472, 36, game.p2.hp, COMBAT.maxHp, '#2ec4b6', true, game.p2);
     // Timer + round pips, centred x=640.
     ctx.fillStyle = '#23211e';
     ctx.beginPath(); ctx.arc(640, 46, 30, 0, Math.PI * 2); ctx.fill();
@@ -659,17 +885,45 @@ class StageRenderer {
       ctx.beginPath(); ctx.arc(680 + i * 20, 84, 8, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#23211e'; ctx.lineWidth = 2; ctx.stroke();
     }
-    // Fighter names above the gauges.
-    ctx.fillStyle = '#23211e';
+    // Fighter names above the gauges. On the night stage the sky is dark,
+    // so the names go light; on the dusk flat they stay dark.
+    ctx.fillStyle = game.stage === 1 ? '#f4f1e6' : '#23211e';
     ctx.font = 'bold 17px monospace';
     ctx.textAlign = 'left';
     ctx.fillText('P1  CINDER', 48, 20);
     ctx.textAlign = 'right';
     ctx.fillText('SQUALL  P2', 1232, 20);
     ctx.textAlign = 'center';
+    // Combo counters, bottom corners on the empty salt: never over the
+    // bars, the timer or the exchange. Only shown at two hits or more.
+    this.drawCombo(ctx, game, game.p1, 48, 'left');
+    this.drawCombo(ctx, game, game.p2, 1232, 'right');
+    // Stage name, bottom centre, small and dark on the salt.
+    ctx.fillStyle = 'rgba(35, 33, 30, 0.65)';
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(game.stage === 0 ? 'STAGE — DUSK FLAT' : 'STAGE — SLUICE GATES', 640, 700);
+    ctx.textAlign = 'left';
   }
 
-  drawGauge(ctx, x, y, w, h, hp, maxHp, color, mirrored, fighter) {
+  // A combo counter in the fighter's own colour with a dark outline, so
+  // it holds against the pale salt at thumbnail size.
+  drawCombo(ctx, game, fighter, x, align) {
+    const c = game.combo && game.combo[fighter.id];
+    if (!c || c.count < 2) return;
+    ctx.save();
+    ctx.font = 'bold 22px monospace';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#23211e';
+    ctx.strokeText(`x${c.count} COMBO`, x, 700);
+    ctx.fillStyle = fighter.id === 'cinder' ? '#ff7a1a' : '#2ec4b6';
+    ctx.fillText(`x${c.count} COMBO`, x, 700);
+    ctx.restore();
+  }
+
+  drawGauge(ctx, game, x, y, w, h, hp, maxHp, color, mirrored, fighter) {
     // Iron frame.
     ctx.fillStyle = '#3a3f44';
     ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
@@ -692,8 +946,9 @@ class StageRenderer {
     for (const [rx, ry] of [[x - 4, y - 4], [x + w + 4, y - 4], [x - 4, y + h + 4], [x + w + 4, y + h + 4]]) {
       ctx.beginPath(); ctx.arc(rx, ry, 3.5, 0, Math.PI * 2); ctx.fill();
     }
-    // HP number at the gauge's outer end.
-    ctx.fillStyle = '#23211e';
+    // HP number at the gauge's outer end. Light on the night stage, dark
+    // on the dusk flat — it sits on the sky either way.
+    ctx.fillStyle = game.stage === 1 ? '#f4f1e6' : '#23211e';
     ctx.font = 'bold 15px monospace';
     ctx.textAlign = mirrored ? 'right' : 'left';
     ctx.fillText(String(hp), mirrored ? x + w : x, y + h + 20);
@@ -717,9 +972,13 @@ class StageRenderer {
       ctx.fillText('CINDER — WASD move · F sweep · G lob · H slam · R throw', 640, 380);
       ctx.fillText('SQUALL — arrows move · , cut · . dash · / updraft · ; throw', 640, 412);
       ctx.fillText('Hold back to block (20% chip) · Best of three · 60 seconds', 640, 444);
+      ctx.fillText('N switches stage · click the drifting spark for a salt geyser', 640, 476);
+      ctx.fillStyle = '#ffd23f';
+      ctx.font = 'bold 20px monospace';
+      ctx.fillText(game.stage === 0 ? 'STAGE: DUSK FLAT' : 'STAGE: SLUICE GATES', 640, 508);
       ctx.fillStyle = '#ffd23f';
       ctx.font = 'bold 24px monospace';
-      ctx.fillText(game.blinkOn ? 'CLICK OR PRESS ANY KEY TO START' : '', 640, 520);
+      ctx.fillText(game.blinkOn ? 'CLICK OR PRESS ANY KEY TO START' : '', 640, 548);
     } else if (phase === 'intro') {
       ctx.fillStyle = 'rgba(35, 33, 30, 0.45)';
       ctx.fillRect(0, 300, 1280, 90);

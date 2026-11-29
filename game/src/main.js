@@ -16,6 +16,14 @@ class SaltworkGame {
     this.rounds = new RoundManager(this);
     this.projectiles = [];
     this.particles = [];
+    this.clash = new ClashSystem(this);
+    this.spark = new SaltSpark(this);
+    this.stage = 0;            // 0 = Dusk Flat, 1 = Sluice Gates (KeyN toggles)
+    this.combo = {
+      cinder: { count: 0, lastHit: -9999 },
+      squall: { count: 0, lastHit: -9999 },
+    };
+    this.comboWindow = 45;     // frames between hits to keep a combo alive
     this.state = 'title';        // title | fight | win
     this.flash = 0;
     this.shake = 0;
@@ -23,10 +31,27 @@ class SaltworkGame {
     this.blinkOn = true;
     this.frameCount = 0;
     this.input.onFirstGesture = () => this.sound.unlock();
-    canvas.addEventListener('click', () => {
+    canvas.addEventListener('click', (e) => {
       this.sound.unlock();
-      if (this.state === 'title') this.startMatch();
+      if (this.state === 'title') { this.startMatch(); return; }
+      if (this.state === 'fight') {
+        // A click on the drifting salt spark marks its spot for a geyser.
+        // Canvas pixels map back to the 1280x720 design space.
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) * 1280 / rect.width;
+        const y = (e.clientY - rect.top) * 720 / rect.height;
+        this.spark.tryClick(x, y);
+      }
     });
+  }
+
+  // A round or match starting over clears the depth systems too: combos,
+  // clash records, the spark and any live geyser mark.
+  resetDepthState() {
+    this.clash.clear();
+    this.spark.reset();
+    this.combo.cinder.count = 0; this.combo.cinder.lastHit = -9999;
+    this.combo.squall.count = 0; this.combo.squall.lastHit = -9999;
   }
 
   get blink() { return this.blinkOn; }
@@ -45,6 +70,7 @@ class SaltworkGame {
   }
 
   onAttackStart(fighter, move) {
+    if (ClashSystem.isHeavy(move)) this.clash.noteHeavyStart(fighter, move);
     if (move.id === 'lob') this.sound.lob();
     if (move.id === 'updraft') this.sound.updraft();
     if (move.id === 'sweep') {
@@ -52,9 +78,22 @@ class SaltworkGame {
     }
   }
 
+  // Combo bookkeeping, shared by melee hits and the lob: an unblocked hit
+  // extends the attacker's combo when it lands within the window, and
+  // being hit breaks the victim's combo. Blocked chip never builds one.
+  noteHit(attacker, defender, result) {
+    if (result.blocked) return;
+    const c = this.combo[attacker.id];
+    c.count = (this.frameCount - c.lastHit <= this.comboWindow) ? c.count + 1 : 1;
+    c.lastHit = this.frameCount;
+    this.combo[defender.id].count = 0;
+    this.combo[defender.id].lastHit = -9999;
+  }
+
   // Resolve a melee / dash / throw hit against the defender.
   resolveHit(attacker, defender, move) {
     const result = defender.takeHit(move, attacker, this);
+    this.noteHit(attacker, defender, result);
     if (move.id === 'slam') {
       this.flash = 0.35;
       this.shake = 16;
@@ -100,9 +139,10 @@ class SaltworkGame {
   // Dust plume for a KO: salt kicked up around the fallen fighter. The
   // puffs are pre-spread across the ground because the round-end freeze
   // holds particles still, so the burst must already read as a plume.
-  // Big, mid-tone puffs: pale dust vanishes against the pale salt.
+  // Soft dark ellipses at low opacity: pale dust vanishes against the
+  // pale salt, and the old grey squares read as debris.
   spawnDust(x, y) {
-    const colors = ['#b8ab8d', '#a89a7c', '#c9bda0', '#9c8f74'];
+    const colors = ['#6b6252', '#57503f', '#7a7261', '#4e483a'];
     for (let i = 0; i < 20; i++) {
       this.particles.push({
         x: x + (Math.random() - 0.5) * 150,
@@ -112,6 +152,8 @@ class SaltworkGame {
         life: 45, maxLife: 45,
         size: 10 + Math.random() * 9,
         color: colors[i % colors.length],
+        shape: 'ellipse',
+        alpha: 0.15,
       });
     }
   }
@@ -133,6 +175,7 @@ class SaltworkGame {
           if (Math.abs(opp.x - pr.landX) < 48 && opp.y > GROUND_Y - 180) {
             const move = MOVE_TABLE.cinder.lob;
             const result = opp.takeHit(move, pr.from, this);
+            this.noteHit(pr.from, opp, result);
             if (opp.hp <= 0) this.rounds.endRound(pr.from, 'K.O. — CINDER LOB');
             void result;
           }
@@ -159,20 +202,47 @@ class SaltworkGame {
     this.blinkFrames++;
     if (this.blinkFrames % 30 === 0) this.blinkOn = !this.blinkOn;
     this.input.step();
+    // A scripted replay can click the salt spark, just like a mouse: the
+    // script's clickAt(frame) answers in the same frame numbers as at().
+    if (this.input.script && this.input.script.clickAt) {
+      const c = this.input.script.clickAt(this.input.frame - 1);
+      if (c) this.spark.tryClick(c[0], c[1]);
+    }
     if (this.state === 'title') {
-      if (this.input.pressed.size > 0) this.startMatch();
-    } else if (this.state === 'fight') {
-      if (this.rounds.phase === 'fight') {
-        // Slow-motion during the KO knockdown: fighters move at 1/3 speed.
-        const slow = this.rounds.slowmoFrames > 0;
-        if (!slow || this.frameCount % 3 === 0) {
-          this.p1.update(this.input, this.keysFor(this.p1), this.p2, this);
-          this.p2.update(this.input, this.keysFor(this.p2), this.p1, this);
-          this.updateProjectiles();
-        }
-        this.updateParticles();
+      // N on the title card picks the arena without starting the match;
+      // any other key starts it.
+      if (this.input.wasPressed('KeyN')) {
+        this.stage = 1 - this.stage;
+      } else if (this.input.pressed.size > 0) {
+        this.startMatch();
       }
-      this.rounds.update();
+    } else if (this.state === 'fight') {
+      // N switches arenas mid-match too: Dusk Flat or Sluice Gates.
+      if (this.input.wasPressed('KeyN')) this.stage = 1 - this.stage;
+      // A clash freezes both fighters for 12 frames: the clock, the
+      // fighters and the projectiles all hold still, only particles move.
+      if (this.clash.active) {
+        this.clash.freezeFrames--;
+        this.updateParticles();
+      } else {
+        if (this.rounds.phase === 'fight') {
+          // Slow-motion during the KO knockdown: fighters move at 1/3 speed.
+          const slow = this.rounds.slowmoFrames > 0;
+          if (!slow || this.frameCount % 3 === 0) {
+            this.p1.update(this.input, this.keysFor(this.p1), this.p2, this);
+            this.p2.update(this.input, this.keysFor(this.p2), this.p1, this);
+            this.updateProjectiles();
+          }
+          this.updateParticles();
+        }
+        this.rounds.update();
+      }
+      this.spark.update();
+      // Combos expire when the window passes without another hit.
+      for (const id of ['cinder', 'squall']) {
+        const c = this.combo[id];
+        if (c.count > 0 && this.frameCount - c.lastHit > this.comboWindow) c.count = 0;
+      }
     } else if (this.state === 'win') {
       if (this.input.wasPressed('KeyR')) this.startMatch();
       this.updateParticles();
@@ -279,8 +349,9 @@ function runSelfTest(game) {
   // Updraft launches the opponent upward.
   game.p2.x = game.p1.x + 55;
   game.p1.hp = 100;
-  press('Slash', 50);
+  press('Slash', 25);
   out.updraftHits = game.p1.hp <= 82 && game.p1.y < GROUND_Y;
+  out.launchedPose = game.p1.state === 'launched';
 
   // Block reduces damage: Squall holds back while Cinder sweeps.
   stepN(40); // let the launched fighter land first
@@ -291,13 +362,60 @@ function runSelfTest(game) {
   game.p2.state = 'idle';
   hold(['ArrowRight', 'KeyF'], 30); // Squall holds back (right, away from Cinder)
   out.blockChip = game.p2.hp >= 97 && game.p2.hp < 100; // 20% of 8 = 2 chip, not 8
+  // Blockstun pose: a fresh blocked sweep leaves Squall guarding, not idle.
+  game.p2.hp = 100;
+  game.p2.state = 'idle';
+  hold(['ArrowRight', 'KeyF'], 12);
+  out.blockstunPose = game.p2.state === 'blockstun';
 
   // Throw at close range.
   game.p2.hp = 100;
   game.p2.state = 'idle';
+  game.p1.state = 'idle'; game.p1.attack = null; // the blockstun probe above leaves Cinder mid-sweep
   game.p1.x = 500; game.p2.x = 535;
   press('KeyR', 30);
   out.throwHits = game.p2.hp === 92;
+
+  // Clash: Cinder slams and Squall updrafts 6 frames apart, so both
+  // heavies' active frames start on the same frame — they clash, and
+  // neither fighter takes damage from the exchange.
+  game.p1.x = 500; game.p2.x = 560;
+  game.p1.facing = 1; game.p2.facing = -1;
+  game.p1.state = 'idle'; game.p2.state = 'idle';
+  game.p1.hp = 100; game.p2.hp = 100;
+  game.clash.clashes = 0;
+  press('KeyH', 6);    // slam pressed, 6 frames pass
+  press('Slash', 30);  // updraft pressed 6 frames after the slam
+  out.clashTriggers = game.clash.clashes === 1;
+  out.clashNoDamage = game.p1.hp === 100 && game.p2.hp === 100;
+  stepN(30); // freeze and both recoveries pass
+
+  // Salt spark: Squall stands on the spark's spot, the spark is clicked,
+  // the geyser erupts 20 frames later and damages whoever stands there.
+  game.p1.x = 500; game.p2.x = game.spark.x;
+  game.p1.state = 'idle'; game.p2.state = 'idle';
+  game.p1.hp = 100; game.p2.hp = 100;
+  out.geyserMarks = game.spark.tryClick(game.spark.x, game.spark.y);
+  stepN(25);
+  out.geyserDamages = game.spark.geysersFired === 1 && game.p2.hp === 85;
+
+  // Second stage: N switches arenas, N again switches back.
+  const stageBefore = game.stage;
+  press('KeyN', 5);
+  out.stageSwitches = game.stage === 1 - stageBefore;
+  press('KeyN', 5);
+  out.stageSwitchesBack = game.stage === stageBefore;
+
+  // Combo counter: two Ribbon Cuts inside the window build a x2 combo.
+  game.p1.x = 500; game.p2.x = 560;
+  game.p1.facing = 1; game.p2.facing = -1;
+  game.p1.state = 'idle'; game.p2.state = 'idle';
+  game.p1.hp = 100; game.p2.hp = 100;
+  game.combo.squall.count = 0; game.combo.squall.lastHit = -9999;
+  press('Comma', 20); // cut 1 lands, Cinder left in hitstun
+  out.hitstunPose = game.p1.state === 'hitstun';
+  press('Comma', 25); // cut 2 lands inside the window
+  out.comboIncrements = game.combo.squall.count === 2;
 
   // A round ends with a winner banner, then the win screen after round 2.
   game.p2.hp = 20;

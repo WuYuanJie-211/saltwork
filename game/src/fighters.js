@@ -15,6 +15,7 @@ class Fighter {
     this.wins = 0;
     this.vx = 0;
     this.vy = 0;
+    this.launchVx = 0;        // horizontal drift while launched (updraft)
     this.onGround = true;
     this.state = 'idle';          // idle | walk | attack | hitstun | blockstun | launched | down
     this.stateFrames = 0;
@@ -40,7 +41,7 @@ class Fighter {
   reset(x, facing) {
     this.x = x; this.y = GROUND_Y; this.facing = facing;
     this.hp = COMBAT.maxHp;
-    this.vx = 0; this.vy = 0; this.onGround = true;
+    this.vx = 0; this.vy = 0; this.launchVx = 0; this.onGround = true;
     this.state = 'idle'; this.stateFrames = 0;
     this.attack = null; this.attackFrame = 0; this.attackHasHit = false;
     this.blocking = false; this.prevX = x; this.prevY = GROUND_Y;
@@ -82,6 +83,8 @@ class Fighter {
       if (this.stateFrames >= stun) { this.state = 'idle'; this.stateFrames = 0; }
     } else if (this.state === 'launched') {
       this.stateFrames++;
+      // A launched fighter arcs away from the attacker, not straight up.
+      this.x += this.launchVx;
       if (this.onGround && this.stateFrames > 10) { this.state = 'idle'; this.stateFrames = 0; }
     } else if (this.state === 'attack') {
       this.updateAttack(opponent, game);
@@ -161,7 +164,14 @@ class Fighter {
 
     // Active frames: resolve the hit once.
     if (!this.attackHasHit && this.attackFrame > m.startup && this.attackFrame <= m.startup + m.active) {
-      if (m.kind === 'melee' || m.kind === 'throw') {
+      // Heavy meets heavy: when both heavies' active frames start within
+      // 6 frames of each other and the fighters are close enough to meet,
+      // the attacks clash instead of landing — no damage either way.
+      if (ClashSystem.isHeavy(m) && this.edgeGapTo(opponent) <= 110
+        && game.clash.wouldClash(this, opponent)) {
+        this.attackHasHit = true;
+        game.clash.trigger(this, opponent);
+      } else if (m.kind === 'melee' || m.kind === 'throw') {
         if (this.edgeGapTo(opponent) <= m.range) {
           this.attackHasHit = true;
           game.resolveHit(this, opponent, m);
@@ -197,16 +207,19 @@ class Fighter {
     this.hp = Math.max(0, this.hp - move.damage);
     this.flashFrames = 6;
     game.sound.hit();
-    // Heavy hits throw the defender back: a slam shoves 40px and leans the
+    // Heavy hits throw the defender back: a slam shoves 60px and leans the
     // body 15 degrees away from the attacker for about a third of a second.
+    // The extra 20px over the old shove keeps the two silhouettes distinct
+    // at thumbnail size in the slam still.
     if (move.id === 'slam') {
-      this.x += attacker.facing * 40;
+      this.x += attacker.facing * 60;
       this.leanFrames = 20;
     } else {
       this.x += attacker.facing * 10;
     }
     if (move.id === 'updraft') {
       this.vy = -15;
+      this.launchVx = attacker.facing * 2;
       this.onGround = false;
       this.state = 'launched';
       this.stateFrames = 0;

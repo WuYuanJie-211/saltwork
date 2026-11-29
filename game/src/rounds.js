@@ -32,6 +32,7 @@ class RoundManager {
     this.game.p2.reset(900, -1);
     this.game.projectiles = [];
     this.game.particles = [];
+    this.game.resetDepthState(); // combos, clash records, spark, geyser mark
     this.game.flash = 0;
     this.game.shake = 0;
   }
@@ -80,6 +81,9 @@ class RoundManager {
       loser.state = 'down';
       loser.attack = null;
       loser.flashFrames = 0;   // no frozen white hit-flash on the fallen loser
+      // A live clash freeze or geyser mark must not bleed into next round.
+      this.game.clash.clear();
+      this.game.spark.clearGeyser();
       this.game.spawnDust(loser.x, GROUND_Y - 6); // salt plume where he fell
       this.game.sound.ko();
       this.game.flash = 0.7;
