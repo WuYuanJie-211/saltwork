@@ -1,7 +1,7 @@
 // SALTWORK — fighters and hitboxes. A fighter is a body on the salt flat:
 // position, facing, health, and a small state machine (idle / walk / attack /
 // hitstun / blockstun / launched / down). Hitbox resolution lives here too.
-const GROUND_Y = 560;
+const GROUND_Y = 620;
 
 class Fighter {
   constructor(id, name, x, facing, palette) {
@@ -26,10 +26,11 @@ class Fighter {
     this.prevY = GROUND_Y;
     this.ghosts = [];             // dash afterimages: {x, y, life}
     this.flashFrames = 0;         // white hit flash on the body
+    this.leanFrames = 0;          // backward lean after a heavy hit (slam)
   }
 
   get width() { return this.id === 'cinder' ? 110 : 70; }
-  get height() { return this.id === 'cinder' ? 130 : 160; }
+  get height() { return this.id === 'cinder' ? 155 : 165; }
   get halfWidth() { return this.width / 2; }
   get walkSpeed() { return this.id === 'cinder' ? COMBAT.walkSpeedCinder : COMBAT.walkSpeedSquall; }
 
@@ -43,7 +44,7 @@ class Fighter {
     this.state = 'idle'; this.stateFrames = 0;
     this.attack = null; this.attackFrame = 0; this.attackHasHit = false;
     this.blocking = false; this.prevX = x; this.prevY = GROUND_Y;
-    this.ghosts = []; this.flashFrames = 0;
+    this.ghosts = []; this.flashFrames = 0; this.leanFrames = 0;
   }
 
   startAttack(move) {
@@ -64,6 +65,7 @@ class Fighter {
     this.prevX = this.x;
     this.prevY = this.y;
     if (this.flashFrames > 0) this.flashFrames--;
+    if (this.leanFrames > 0) this.leanFrames--;
     for (const g of this.ghosts) g.life--;
     this.ghosts = this.ghosts.filter((g) => g.life > 0);
 
@@ -195,6 +197,14 @@ class Fighter {
     this.hp = Math.max(0, this.hp - move.damage);
     this.flashFrames = 6;
     game.sound.hit();
+    // Heavy hits throw the defender back: a slam shoves 40px and leans the
+    // body 15 degrees away from the attacker for about a third of a second.
+    if (move.id === 'slam') {
+      this.x += attacker.facing * 40;
+      this.leanFrames = 20;
+    } else {
+      this.x += attacker.facing * 10;
+    }
     if (move.id === 'updraft') {
       this.vy = -15;
       this.onGround = false;
@@ -205,7 +215,6 @@ class Fighter {
     } else {
       this.state = 'hitstun';
       this.stateFrames = 0;
-      this.x += attacker.facing * 10;
     }
     game.spawnSparks(this.frontX(), this.y - this.height * 0.6, '#ffd23f', 10);
     return { blocked: false, damage: move.damage };

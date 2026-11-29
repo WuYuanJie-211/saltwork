@@ -80,6 +80,7 @@ class RoundManager {
       loser.state = 'down';
       loser.attack = null;
       loser.flashFrames = 0;   // no frozen white hit-flash on the fallen loser
+      this.game.spawnDust(loser.x, GROUND_Y - 6); // salt plume where he fell
       this.game.sound.ko();
       this.game.flash = 0.7;
       this.game.shake = 14;

@@ -56,8 +56,10 @@ class SaltworkGame {
   resolveHit(attacker, defender, move) {
     const result = defender.takeHit(move, attacker, this);
     if (move.id === 'slam') {
-      this.flash = 0.55;
+      this.flash = 0.35;
       this.shake = 16;
+      // Twelve gold sparks burst off the defender's chest on a slam.
+      this.spawnSparks(defender.x, defender.y - defender.height * 0.6, '#ffd23f', 12);
     } else if (move.id === 'updraft') {
       this.shake = 6;
     } else {
@@ -91,6 +93,25 @@ class SaltworkGame {
         life: 22, maxLife: 22,
         size: 3 + Math.random() * 4,
         color,
+      });
+    }
+  }
+
+  // Dust plume for a KO: salt kicked up around the fallen fighter. The
+  // puffs are pre-spread across the ground because the round-end freeze
+  // holds particles still, so the burst must already read as a plume.
+  // Big, mid-tone puffs: pale dust vanishes against the pale salt.
+  spawnDust(x, y) {
+    const colors = ['#b8ab8d', '#a89a7c', '#c9bda0', '#9c8f74'];
+    for (let i = 0; i < 20; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 150,
+        y: y - Math.random() * 40,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: -Math.random() * 1.2,
+        life: 45, maxLife: 45,
+        size: 10 + Math.random() * 9,
+        color: colors[i % colors.length],
       });
     }
   }

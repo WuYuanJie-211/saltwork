@@ -16,7 +16,7 @@ class StageRenderer {
     const cracks = [];
     for (let i = 0; i < 26; i++) {
       let x = 40 + rnd() * 1200;
-      let y = 566 + rnd() * 130;
+      let y = 628 + rnd() * 78;
       const pts = [[x, y]];
       for (let s = 0; s < 4; s++) { x += (rnd() - 0.5) * 90; y += rnd() * 26; pts.push([x, y]); }
       cracks.push(pts);
@@ -26,6 +26,9 @@ class StageRenderer {
 
   render(game) {
     const ctx = this.ctx;
+    // Screen shake moves the world only: the HUD and banners stay pinned
+    // to the frame, so a shaking slam frame never clips the gauges or
+    // the timer off the top of the screen.
     ctx.save();
     if (game.shake > 0.5) {
       ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
@@ -36,9 +39,9 @@ class StageRenderer {
     this.drawParticles(ctx, game);
     for (const f of [game.p1, game.p2]) this.drawFighter(ctx, f, game);
     this.drawAttackFx(ctx, game);
+    ctx.restore();
     this.drawHud(ctx, game);
     this.drawOverlays(ctx, game);
-    ctx.restore();
     // White flash (Furnace Slam) sits above the world, under the HUD text.
     if (game.flash > 0.01) {
       ctx.fillStyle = `rgba(255,255,240,${Math.min(0.85, game.flash)})`;
@@ -46,40 +49,72 @@ class StageRenderer {
       this.drawHud(ctx, game);
       this.drawOverlays(ctx, game);
     }
+    // The SLAM! banner goes on last of all: above both fighters' heads,
+    // above the flash wash, so no body can ever cut it in half.
+    this.drawSlamBanner(ctx, game);
+  }
+
+  // 64px SLAM! banner with a 4px dark outline, centred above both
+  // fighters' heads while a slam is connecting.
+  drawSlamBanner(ctx, game) {
+    if (game.rounds.phase !== 'fight') return;
+    for (const f of [game.p1, game.p2]) {
+      if (f.state !== 'attack' || !f.attack || f.attack.id !== 'slam') continue;
+      const m = f.attack;
+      const active = f.attackFrame > m.startup && f.attackFrame <= m.startup + m.active;
+      if (!active) continue;
+      const midX = (game.p1.x + game.p2.x) / 2;
+      const topY = Math.min(game.p1.y - game.p1.height, game.p2.y - game.p2.height);
+      ctx.save();
+      ctx.font = 'bold 64px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#23211e';
+      ctx.strokeText('SLAM!', midX, topY - 36);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillText('SLAM!', midX, topY - 36);
+      ctx.restore();
+    }
   }
 
   drawStage(ctx, game) {
-    // Dusk sky: mauve to ember at the horizon (lower third, y ~ 480).
-    const sky = ctx.createLinearGradient(0, 0, 0, 480);
+    // Dusk sky: mauve to ember at the horizon (y = 330, just under half
+    // the frame so the fighters own the lower half).
+    const sky = ctx.createLinearGradient(0, 0, 0, 330);
     sky.addColorStop(0, '#3d3a52');
     sky.addColorStop(0.55, '#8a5a52');
     sky.addColorStop(1, '#e08a4c');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 1280, 480);
-    // Low sun, half-sunk.
-    ctx.fillStyle = '#ffcf8a';
-    ctx.beginPath(); ctx.arc(640, 470, 58, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff3d6';
-    ctx.beginPath(); ctx.arc(640, 470, 40, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(0, 0, 1280, 330);
+    // Low sun, half-sunk on the horizon and shifted 180px left of the
+    // action axis so it stops flattening the exchange; dimmed ~20%.
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = '#e8b878';
+    ctx.beginPath(); ctx.arc(460, 330, 52, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f2ddb8';
+    ctx.beginPath(); ctx.arc(460, 330, 36, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     // Distant drain towers, desaturated graphite silhouettes.
     ctx.fillStyle = '#4a4552';
     for (const [x, w, h] of [[120, 26, 120], [180, 18, 90], [1050, 30, 140], [1120, 20, 100]]) {
-      ctx.fillRect(x, 480 - h, w, h);
-      ctx.fillRect(x - 6, 480 - h - 14, w + 12, 14);
+      ctx.fillRect(x, 330 - h, w, h);
+      ctx.fillRect(x - 6, 330 - h - 14, w + 12, 14);
     }
     // Salt flat: ivory with a thin water film sheen.
-    const flat = ctx.createLinearGradient(0, 480, 0, 720);
+    const flat = ctx.createLinearGradient(0, 330, 0, 720);
     flat.addColorStop(0, '#e8e0cc');
     flat.addColorStop(0.35, '#ddd3ba');
     flat.addColorStop(1, '#c9bda0');
     ctx.fillStyle = flat;
-    ctx.fillRect(0, 480, 1280, 240);
+    ctx.fillRect(0, 330, 1280, 390);
     // Ground line.
     ctx.strokeStyle = '#8a7f66';
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(1280, GROUND_Y); ctx.stroke();
     // Cracks.
-    ctx.strokeStyle = 'rgba(122, 106, 82, 0.55)';
+    ctx.strokeStyle = 'rgba(122, 106, 82, 0.32)';
     ctx.lineWidth = 2;
     for (const pts of this.cracks) {
       ctx.beginPath();
@@ -88,22 +123,121 @@ class StageRenderer {
       ctx.stroke();
     }
     // Water film band just above the ground line.
-    ctx.fillStyle = 'rgba(255, 244, 214, 0.25)';
-    ctx.fillRect(0, 540, 1280, 22);
+    ctx.fillStyle = 'rgba(255, 244, 214, 0.18)';
+    ctx.fillRect(0, 598, 1280, 20);
+  }
+
+  // One shared body outline per fighter, used for the hit-flash clip and
+  // for the mirrored copy in the water film. Legs and weapons stay out:
+  // the flash and the reflection read as the body, not the kit.
+  bodyPath(ctx, f) {
+    const x = f.x, feet = f.y, w = f.width, h = f.height, top = feet - h;
+    ctx.beginPath();
+    if (f.id === 'cinder') {
+      ctx.moveTo(x - w / 2, feet - 30);
+      ctx.lineTo(x - w / 2 - 4, top + 34);
+      ctx.lineTo(x - w / 2 + 6, top + 6);
+      ctx.lineTo(x + w / 2 - 6, top + 6);
+      ctx.lineTo(x + w / 2 + 4, top + 34);
+      ctx.lineTo(x + w / 2, feet - 30);
+      ctx.closePath();
+      ctx.rect(x - 16, top - 22, 32, 26);
+    } else {
+      ctx.moveTo(x, top);
+      ctx.lineTo(x - w / 2 - 6, feet - 34);
+      ctx.lineTo(x + w / 2 + 6, feet - 34);
+      ctx.closePath();
+      ctx.arc(x, top - 8, 15, 0, Math.PI * 2);
+    }
   }
 
   drawReflections(ctx, game) {
-    // The water film mirrors both fighters, squashed and faint.
-    ctx.save();
-    ctx.globalAlpha = 0.16;
+    // The water film mirrors both fighters: an elliptical contact shadow
+    // (~15% black) at the feet, plus a real mirrored copy of each body
+    // squashed to a third and clipped to the ground band at 12% alpha.
+    // No flat quads: the old rectangles read as pale plates under the feet.
     for (const f of [game.p1, game.p2]) {
-      const w = f.width * 0.9, h = f.height * 0.34;
-      ctx.fillStyle = f.palette.main;
-      ctx.fillRect(f.x - w / 2, GROUND_Y + 4, w, h);
-      ctx.fillStyle = f.palette.trim;
-      ctx.fillRect(f.x - w / 2, GROUND_Y + 4 + h * 0.5, w, 4);
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+      ctx.beginPath();
+      ctx.ellipse(f.x, GROUND_Y + 10, f.width * 0.62, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (f.state !== 'down') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, GROUND_Y + 2, 1280, 58);
+        ctx.clip();
+        ctx.globalAlpha = 0.12;
+        ctx.translate(0, GROUND_Y);
+        ctx.scale(1, -0.35);
+        ctx.translate(0, -GROUND_Y);
+        this.bodyPath(ctx, f);
+        ctx.fillStyle = f.palette.main;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
     }
-    ctx.restore();
+  }
+
+  // A fighter lying on the ground after a KO: torso horizontal on the
+  // salt, head at the far end, legs stretched out, one arm flung wide.
+  // The body lies along the knockback direction (away from the winner).
+  drawDownFighter(ctx, f, game) {
+    const p = f.palette;
+    const x = f.x, feet = f.y;
+    const fall = f.facing; // faces the winner, so the body fell backwards
+    const hx = x + fall * -58; // head end: away from the winner
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#23211e';
+    // Legs stretched out toward the winner's side, slightly apart.
+    ctx.strokeStyle = p.dark;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(x + fall * 52, feet - 8);
+    ctx.lineTo(x + fall * 96, feet - 4);
+    ctx.moveTo(x + fall * 52, feet - 18);
+    ctx.lineTo(x + fall * 92, feet - 20);
+    ctx.stroke();
+    // Boots.
+    ctx.fillStyle = p.dark;
+    ctx.fillRect(x + fall * 92, feet - 12, 14, 9);
+    ctx.fillRect(x + fall * 88, feet - 28, 14, 9);
+    // Torso: long low shape resting on the salt.
+    ctx.fillStyle = p.main;
+    ctx.strokeStyle = '#23211e';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x + fall * 58, feet - 4);
+    ctx.lineTo(hx + fall * -6, feet - 30);
+    ctx.lineTo(hx + fall * 6, feet - 32);
+    ctx.lineTo(x + fall * 58, feet - 24);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Head resting on the salt at the far end.
+    ctx.fillStyle = p.dark;
+    ctx.beginPath(); ctx.arc(hx, feet - 18, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (f.id === 'cinder') {
+      ctx.fillStyle = p.trim;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath(); ctx.arc(x + fall * (34 - i * 26), feet - 14, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = p.trim;
+      ctx.beginPath();
+      ctx.moveTo(hx - 13, feet - 26); ctx.lineTo(hx + 13, feet - 26); ctx.lineTo(hx, feet - 42);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.light;
+      ctx.fillRect(x + fall * 8, feet - 26, 16, 12);
+      ctx.strokeRect(x + fall * 8, feet - 26, 16, 12);
+    }
+    // One arm flung out across the salt.
+    ctx.strokeStyle = p.main;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(x - fall * 10, feet - 20);
+    ctx.lineTo(x - fall * 44, feet - 34);
+    ctx.stroke();
   }
 
   drawFighter(ctx, f, game) {
@@ -111,10 +245,17 @@ class StageRenderer {
     const x = f.x, feet = f.y, w = f.width, h = f.height, top = feet - h;
     const dir = f.facing;
     ctx.save();
-    // Knocked-down loser lies flat.
+    // Knocked-down loser lies flat on the salt: a dedicated horizontal
+    // pose, not the standing body rotated 90 degrees.
     if (f.state === 'down') {
+      this.drawDownFighter(ctx, f, game);
+      ctx.restore();
+      return;
+    }
+    // Heavy-hit lean: the body tilts 15 degrees away from the attacker.
+    if (f.leanFrames > 0) {
       ctx.translate(x, feet);
-      ctx.rotate(dir * Math.PI / 2 * 0.92);
+      ctx.rotate(-dir * 0.26);
       ctx.translate(-x, -feet);
     }
     ctx.lineWidth = 4;
@@ -122,14 +263,15 @@ class StageRenderer {
     ctx.fillStyle = p.main;
 
     if (f.id === 'cinder') {
-      // Squat furnace-keeper: wide low rectangle, shoulders wider than hips.
+      // Squat furnace-keeper: wide low coat, shoulders wider than hips,
+      // hem ending above the knees so the legs read.
       ctx.beginPath();
-      ctx.moveTo(x - w / 2, feet);
+      ctx.moveTo(x - w / 2, feet - 30);
       ctx.lineTo(x - w / 2 - 4, top + 34);
       ctx.lineTo(x - w / 2 + 6, top + 6);
       ctx.lineTo(x + w / 2 - 6, top + 6);
       ctx.lineTo(x + w / 2 + 4, top + 34);
-      ctx.lineTo(x + w / 2, feet);
+      ctx.lineTo(x + w / 2, feet - 30);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
       // Riveted iron coat: brass rivet dots down the front.
@@ -151,21 +293,48 @@ class StageRenderer {
         const sy = f.prevY - h - 18 - i * 12;
         ctx.beginPath(); ctx.arc(sx, sy, 9 - i * 2, 0, Math.PI * 2); ctx.fill();
       }
-      // Short legs.
+      // Separated legs: two dark legs splayed stance-wide with a clear
+      // gap of salt between them, heavy boots planted on the ground.
+      ctx.strokeStyle = p.dark;
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.moveTo(x - 26, feet - 34);
+      ctx.lineTo(x - 38, feet - 4);
+      ctx.moveTo(x + 26, feet - 34);
+      ctx.lineTo(x + 38, feet - 4);
+      ctx.stroke();
       ctx.fillStyle = p.dark;
-      ctx.fillRect(x - 34, feet - 22, 24, 22);
-      ctx.fillRect(x + 10, feet - 22, 24, 22);
-      // Coal shovel: handle + blade reaching forward.
+      ctx.fillRect(x - 52, feet - 10, 30, 10);
+      ctx.fillRect(x + 22, feet - 10, 30, 10);
+      // Coal shovel, gripped: the forward arm reaches from the shoulder
+      // to the handle, fist closed around it.
       const hx = x + dir * (w / 2 - 6);
+      const gripX = hx + dir * 26, gripY = top + 62;
+      ctx.strokeStyle = p.main;
+      ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.moveTo(x + dir * 28, top + 48); ctx.lineTo(gripX, gripY); ctx.stroke();
+      ctx.fillStyle = p.dark;
+      ctx.beginPath(); ctx.arc(gripX, gripY, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = '#6b4a2a';
       ctx.lineWidth = 6;
       ctx.beginPath(); ctx.moveTo(hx, top + 44); ctx.lineTo(hx + dir * 52, top + 78); ctx.stroke();
-      ctx.fillStyle = '#8a8f96';
+      // Filled spade blade: broad steel spade with a pointed tip and a
+      // centre ridge, not a thin arrowhead.
+      const bx = hx + dir * 52, by = top + 78;
+      ctx.fillStyle = '#9aa0a8';
+      ctx.strokeStyle = '#23211e';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(hx + dir * 52, top + 66);
-      ctx.lineTo(hx + dir * 78, top + 84);
-      ctx.lineTo(hx + dir * 52, top + 96);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.moveTo(bx, by - 16);
+      ctx.lineTo(bx + dir * 26, by - 8);
+      ctx.lineTo(bx + dir * 34, by + 12);
+      ctx.lineTo(bx + dir * 14, by + 30);
+      ctx.lineTo(bx, by + 16);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#6b7280';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx + dir * 6, by - 10); ctx.lineTo(bx + dir * 16, by + 20); ctx.stroke();
       // Block pose: shovel raised across the body.
       if (f.blocking) {
         ctx.strokeStyle = 'rgba(207, 232, 255, 0.9)';
@@ -176,8 +345,8 @@ class StageRenderer {
       // Tall kite-runner: tall narrow triangle, coat tails and scarf trailing.
       ctx.beginPath();
       ctx.moveTo(x, top);
-      ctx.lineTo(x - w / 2 - 6, feet);
-      ctx.lineTo(x + w / 2 + 6, feet);
+      ctx.lineTo(x - w / 2 - 6, feet - 34);
+      ctx.lineTo(x + w / 2 + 6, feet - 34);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
       // Patched canvas coat: chalk-white patches.
@@ -200,13 +369,43 @@ class StageRenderer {
       ctx.lineTo(f.prevX - dir * 44, f.prevY - h + 34);
       ctx.lineTo(f.prevX - dir * 70, f.prevY - h + 22);
       ctx.stroke();
-      // Ribbon-blade of torn sailcloth, thin and forward.
-      const bx = x + dir * (w / 2 - 4);
-      ctx.strokeStyle = p.light;
-      ctx.lineWidth = 4;
+      // Separated legs: two dark legs in a running stance with a clear
+      // gap of salt between them, light boots on the ground.
+      ctx.strokeStyle = p.dark;
+      ctx.lineWidth = 11;
       ctx.beginPath();
-      ctx.moveTo(bx, top + 52);
-      ctx.quadraticCurveTo(bx + dir * 34, top + 62, bx + dir * 62, top + 44);
+      ctx.moveTo(x - 12, feet - 38);
+      ctx.lineTo(x - 22, feet - 4);
+      ctx.moveTo(x + 12, feet - 38);
+      ctx.lineTo(x + 24, feet - 4);
+      ctx.stroke();
+      ctx.fillStyle = p.light;
+      ctx.fillRect(x - 34, feet - 9, 26, 9);
+      ctx.fillRect(x + 10, feet - 9, 26, 9);
+      // Ribbon-blade of torn sailcloth: the forward arm grips the hilt,
+      // the blade is a filled band with a bright honed edge.
+      const bx = x + dir * (w / 2 - 4);
+      const gripX = bx + dir * 10, gripY = top + 56;
+      ctx.strokeStyle = p.main;
+      ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(x + dir * 18, top + 52); ctx.lineTo(gripX, gripY); ctx.stroke();
+      ctx.fillStyle = p.dark;
+      ctx.beginPath(); ctx.arc(gripX, gripY, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.light;
+      ctx.strokeStyle = '#23211e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx, top + 48);
+      ctx.quadraticCurveTo(bx + dir * 34, top + 52, bx + dir * 62, top + 38);
+      ctx.quadraticCurveTo(bx + dir * 34, top + 64, bx, top + 60);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // Honed edge: a bright line along the blade's cutting side.
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx + dir * 4, top + 49);
+      ctx.quadraticCurveTo(bx + dir * 34, top + 53, bx + dir * 58, top + 40);
       ctx.stroke();
       // Block pose: blade held vertical.
       if (f.blocking) {
@@ -215,18 +414,47 @@ class StageRenderer {
         ctx.beginPath(); ctx.moveTo(x + dir * (w / 2 + 6), top + 8); ctx.lineTo(x + dir * (w / 2 + 6), feet - 8); ctx.stroke();
       }
     }
-    // White hit flash over the body, fading with its remaining frames.
+    // Warm rim light on the sun side (the sun sits left of the action):
+    // a thin ember edge hugging the body's own left outline so the
+    // fighters lift off the flat instead of floating a stray line.
+    ctx.strokeStyle = 'rgba(255, 205, 130, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (f.id === 'cinder') {
+      ctx.moveTo(x - w / 2 + 4, top + 10);
+      ctx.lineTo(x - w / 2 - 3, top + 34);
+      ctx.lineTo(x - w / 2 - 1, feet - 32);
+    } else {
+      ctx.moveTo(x - 4, top + 6);
+      ctx.lineTo(x - w / 2 - 4, feet - 36);
+    }
+    ctx.stroke();
+    // White hit flash over the body, clipped to the body's own silhouette
+    // so it never reads as a pale rectangle behind the fighter.
     if (f.flashFrames > 0) {
+      ctx.save();
+      this.bodyPath(ctx, f);
+      ctx.clip();
       ctx.globalAlpha = 0.65 * (f.flashFrames / 6);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x - w / 2 - 4, top - 24, w + 8, h + 24);
+      ctx.fillRect(x - w / 2 - 8, top - 26, w + 16, h + 26);
+      ctx.restore();
       ctx.globalAlpha = 1;
     }
-    // Name tag under the fighter.
-    ctx.fillStyle = '#23211e';
-    ctx.font = 'bold 15px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(f.name, x, feet + 24);
+    // Name tag under the fighter, drawn unrotated: a leaning body with a
+    // leaning label reads as a rendering bug, not a hit reaction.
+    ctx.restore();
+    ctx.save();
+    if (game.rounds.phase !== 'roundEnd' && game.state !== 'win') {
+      ctx.font = 'bold 15px monospace';
+      const label = f.name;
+      const labelW = ctx.measureText(label).width + 16;
+      ctx.fillStyle = '#23211e';
+      ctx.fillRect(x - labelW / 2, feet + 10, labelW, 22);
+      ctx.fillStyle = '#f4f1e6';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x, feet + 26);
+    }
     ctx.restore();
   }
 
@@ -236,13 +464,27 @@ class StageRenderer {
         // Glowing patch where the ember landed.
         const pulse = 0.5 + 0.3 * Math.sin(pr.life * 0.2);
         ctx.fillStyle = `rgba(255, 140, 40, ${pulse})`;
-        ctx.beginPath(); ctx.ellipse(pr.x, GROUND_Y + 6, 34, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(pr.x, GROUND_Y + 6, 55, 14, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(255, 210, 63, 0.9)';
-        ctx.beginPath(); ctx.ellipse(pr.x, GROUND_Y + 6, 16, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(pr.x, GROUND_Y + 6, 28, 8, 0, 0, Math.PI * 2); ctx.fill();
+        // Ignition flames licking up from the patch.
+        ctx.fillStyle = 'rgba(255, 122, 26, 0.9)';
+        for (const [fx, fh] of [[-16, 22], [0, 30], [16, 20]]) {
+          ctx.beginPath();
+          ctx.moveTo(pr.x + fx - 7, GROUND_Y);
+          ctx.quadraticCurveTo(pr.x + fx, GROUND_Y - fh, pr.x + fx + 7, GROUND_Y);
+          ctx.closePath(); ctx.fill();
+        }
       } else {
-        // Lobbed ember: glowing arc trail behind the flying coal.
+        // Lobbed ember, tripled: a glowing coal with a halo and a 6px trail.
+        const halo = ctx.createRadialGradient(pr.x, pr.y, 4, pr.x, pr.y, 46);
+        halo.addColorStop(0, 'rgba(255, 170, 60, 0.85)');
+        halo.addColorStop(0.5, 'rgba(255, 122, 26, 0.35)');
+        halo.addColorStop(1, 'rgba(255, 122, 26, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 46, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = 'rgba(255, 122, 26, 0.8)';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 6;
         ctx.beginPath();
         for (let i = 0; i < pr.trail.length; i++) {
           const [tx, ty] = pr.trail[i];
@@ -250,9 +492,29 @@ class StageRenderer {
         }
         ctx.stroke();
         ctx.fillStyle = '#ff7a1a';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 33, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#7a2d00';
+        ctx.lineWidth = 3;
+        ctx.stroke();
         ctx.fillStyle = '#ffd23f';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff3d6';
+        ctx.beginPath(); ctx.arc(pr.x - 6, pr.y - 6, 7, 0, Math.PI * 2); ctx.fill();
+      }
+      // Telegraph, drawn last so it sits on top: a dashed ring on the
+      // landing spot while the ember is in the air, fading for a few
+      // frames after it ignites. The ring is wider than the fire patch
+      // so it stays visible around the flames.
+      if (!pr.landed || pr.life < 20) {
+        const teleA = pr.landed ? 0.7 * (1 - pr.life / 20) : 0.55 + 0.25 * Math.sin(pr.life * 0.3);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, teleA);
+        ctx.strokeStyle = '#ff7a1a';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.ellipse(pr.landX, GROUND_Y + 6, 68, 14, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
     }
   }
@@ -267,7 +529,10 @@ class StageRenderer {
   }
 
   // Attack VFX arcs are drawn to exactly each move's hitbox length.
+  // Nothing draws here once a round has ended: an attack frozen mid-swing
+  // would leave its SLAM text and shockwave ring hanging over the KO banner.
   drawAttackFx(ctx, game) {
+    if (game.rounds.phase !== 'fight') return;
     for (const f of [game.p1, game.p2]) {
       if (f.state !== 'attack' || !f.attack) continue;
       const m = f.attack;
@@ -297,6 +562,8 @@ class StageRenderer {
         ctx.stroke();
       } else if (m.id === 'slam' && active) {
         // Expanding shockwave ring, drawn to the slam's range and beyond.
+        // The SLAM! banner itself is drawn later, above the fighters and
+        // above the hit flash, so a body can never cut it in half.
         const t = (f.attackFrame - m.startup) / m.active;
         ctx.strokeStyle = '#ffd23f';
         ctx.lineWidth = 8;
@@ -305,11 +572,6 @@ class StageRenderer {
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 4;
         ctx.beginPath(); ctx.ellipse(cx + f.facing * 20, GROUND_Y, 18 + t * 110, 7 + t * 18, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#ff7a1a';
-        ctx.font = 'bold 26px monospace';
-        ctx.textAlign = 'center';
-        ctx.globalAlpha = 1;
-        ctx.fillText('SLAM!', cx + f.facing * 60, cy - 60);
       } else if (m.id === 'updraft' && active) {
         // Vertical spiral of torn salt rising 80px up.
         ctx.strokeStyle = m.color;
@@ -369,9 +631,11 @@ class StageRenderer {
     // Round pips: one dot per round won, under the timer.
     for (let i = 0; i < COMBAT.roundsToWin; i++) {
       ctx.fillStyle = i < game.p1.wins ? '#ff7a1a' : '#8a7f66';
-      ctx.beginPath(); ctx.arc(600 - i * 18, 84, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(600 - i * 20, 84, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#23211e'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = i < game.p2.wins ? '#2ec4b6' : '#8a7f66';
-      ctx.beginPath(); ctx.arc(680 + i * 18, 84, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(680 + i * 20, 84, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#23211e'; ctx.lineWidth = 2; ctx.stroke();
     }
     // Fighter names above the gauges.
     ctx.fillStyle = '#23211e';
@@ -390,11 +654,13 @@ class StageRenderer {
     ctx.strokeStyle = '#23211e';
     ctx.lineWidth = 3;
     ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
-    // Segments: one per 10 HP.
-    const segments = maxHp / 10;
+    // Segments: twelve per gauge, lit in proportion to the HP number, so
+    // the bar and the number always agree (78 HP lights 9 of 12, not 10).
+    const segments = 12;
+    const lit = hp <= 0 ? 0 : Math.max(1, Math.floor((hp / maxHp) * segments));
     const segW = w / segments;
     for (let i = 0; i < segments; i++) {
-      const filled = hp > i * 10;
+      const filled = i < lit;
       const sx = mirrored ? x + w - (i + 1) * segW : x + i * segW;
       ctx.fillStyle = filled ? color : '#57534a';
       ctx.fillRect(sx + 2, y + 2, segW - 4, h - 4);
