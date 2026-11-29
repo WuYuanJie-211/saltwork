@@ -8,5 +8,6 @@ Both are real renders of the same shared replay (`?shot=` in
   Squall caught in it at 29 HP (frame 462)
 
 The competition allows 3 or 4 screenshots, so `screenshots/` ships
-1-clash, 2-lob, 3-slam, 4-ko. To swap one of these in, copy it over the
+1-lob, 2-clash, 3-slam, 4-ko (bout order: lob 109, clash 203, slam 270,
+ko 648). To swap one of these in, copy it over the
 shot it replaces (keeping the 1-/2-/3-/4- name) and re-run the build.
