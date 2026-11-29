@@ -35,7 +35,7 @@ verification that stands.
 Screenshots in `screenshots/` are real renders of this build. `main.ts` hands
 the game in: it copies `game/` and `screenshots/` to the output directory and
 writes `dossier.json` with the vendored make.fun library. The kit allows 3 or
-4 screenshots, so four ship: clash (cover), lob, slam, ko — pause frames of
+4 screenshots, so four ship: lob (cover), clash, slam, ko — pause frames of
 one shared replay (`?shot=` in `game/src/shots.js`), one bout, so Cinder's
 health falls 100 → 88 → 72 across the set while Squall's ribbon cut connects
 in the lob frame and the geyser takes Squall 44 → 29 before the finish. The
