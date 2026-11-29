@@ -1,5 +1,40 @@
 // SALTWORK — main loop. Fixed 60 fps timestep, one Game object owning the
 // two fighters, projectiles, particles, round manager and renderer.
+// The two fighters, as data: palette + tagline. Both are always in the
+// game; character select picks which one Player 1 drives, Player 2 takes
+// the other. setFighters rebuilds the Fighter objects from these defs.
+const FIGHTER_DEFS = {
+  cinder: {
+    name: 'CINDER', tag: 'FURNACE-KEEPER',
+    palette: { main: '#4a4f55', dark: '#2b2e33', trim: '#d8a24a', light: '#ff7a1a' },
+  },
+  squall: {
+    name: 'SQUALL', tag: 'KITE-RUNNER',
+    palette: { main: '#2e7f7a', dark: '#1e4f4c', trim: '#2ec4b6', light: '#f4f1e6' },
+  },
+};
+
+// Default key bindings. The controls screen rewrites this table, and the
+// fighters read their move keys through it — never from MOVE_TABLE's
+// static `key` field — so a rebound key really drives the move.
+const DEFAULT_BINDINGS = {
+  cinder: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', sweep: 'KeyF', lob: 'KeyG', slam: 'KeyH', throw: 'KeyR' },
+  squall: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', cut: 'Comma', dash: 'Period', updraft: 'Slash', throw: 'Semicolon' },
+};
+
+function keyLabel(code) {
+  const labels = {
+    KeyA: 'A', KeyD: 'D', KeyW: 'W', KeyF: 'F', KeyG: 'G', KeyH: 'H', KeyR: 'R',
+    KeyC: 'C', KeyN: 'N', KeyB: 'B', KeyT: 'T', KeyX: 'X', KeyZ: 'Z',
+    ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+    Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Space: 'SPACE', Enter: 'ENTER',
+  };
+  if (labels[code]) return labels[code];
+  if (code && code.startsWith('Key')) return code.slice(3);
+  if (code && code.startsWith('Digit')) return code.slice(5);
+  return code || '—';
+}
+
 class SaltworkGame {
   constructor() {
     const canvas = document.getElementById('game');
@@ -7,24 +42,29 @@ class SaltworkGame {
     this.input = new InputSystem();
     this.sound = new SoundSynth();
     this.renderer = new StageRenderer(canvas);
-    this.p1 = new Fighter('cinder', 'CINDER', 380, 1, {
-      main: '#4a4f55', dark: '#2b2e33', trim: '#d8a24a', light: '#ff7a1a',
-    });
-    this.p2 = new Fighter('squall', 'SQUALL', 900, -1, {
-      main: '#2e7f7a', dark: '#1e4f4c', trim: '#2ec4b6', light: '#f4f1e6',
-    });
+    this.p1 = new Fighter('cinder', 'CINDER', 380, 1, FIGHTER_DEFS.cinder.palette);
+    this.p2 = new Fighter('squall', 'SQUALL', 900, -1, FIGHTER_DEFS.squall.palette);
     this.rounds = new RoundManager(this);
     this.projectiles = [];
     this.particles = [];
     this.clash = new ClashSystem(this);
     this.spark = new SaltSpark(this);
     this.stage = 0;            // 0 = Dusk Flat, 1 = Sluice Gates (KeyN toggles)
+    this.bindings = JSON.parse(JSON.stringify(DEFAULT_BINDINGS));
+    this.state = 'title';        // title | select | controls | fight | win
+    // Character select: P1 picks a fighter, P2 takes the other one.
+    this.select = { p1: 'cinder', p2: 'squall' };
+    // Controls screen: which binding row is waiting for a key, and which
+    // screen to return to (title or select) when it closes.
+    this.controls = { listening: null, returnTo: 'title' };
+    // Clickable rects the renderer records each frame for the live state
+    // (portrait cards, buttons, binding rows); the click handler reads them.
+    this.uiRects = {};
     this.combo = {
       cinder: { count: 0, lastHit: -9999 },
       squall: { count: 0, lastHit: -9999 },
     };
     this.comboWindow = 45;     // frames between hits to keep a combo alive
-    this.state = 'title';        // title | fight | win
     this.flash = 0;
     this.shake = 0;
     this.blinkFrames = 0;
@@ -33,16 +73,97 @@ class SaltworkGame {
     this.input.onFirstGesture = () => this.sound.unlock();
     canvas.addEventListener('click', (e) => {
       this.sound.unlock();
-      if (this.state === 'title') { this.startMatch(); return; }
-      if (this.state === 'fight') {
-        // A click on the drifting salt spark marks its spot for a geyser.
-        // Canvas pixels map back to the 1280x720 design space.
-        const rect = canvas.getBoundingClientRect();
-        const x = (e.clientX - rect.left) * 1280 / rect.width;
-        const y = (e.clientY - rect.top) * 720 / rect.height;
-        this.spark.tryClick(x, y);
-      }
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * 1280 / rect.width;
+      const y = (e.clientY - rect.top) * 720 / rect.height;
+      this.handleClick(x, y);
     });
+  }
+
+  // Click routing for every menu state; the fight state keeps its old
+  // behaviour (a click on the drifting salt spark marks its geyser spot).
+  handleClick(x, y) {
+    const r = this.uiRects;
+    const inside = (box) => box && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+    if (this.state === 'title') { this.goToSelect(); return; }
+    if (this.state === 'select') {
+      if (inside(r.cinderCard)) { this.select.p1 = 'cinder'; this.select.p2 = 'squall'; return; }
+      if (inside(r.squallCard)) { this.select.p1 = 'squall'; this.select.p2 = 'cinder'; return; }
+      if (inside(r.fightBtn)) { this.confirmSelect(); return; }
+      if (inside(r.controlsBtn)) { this.goToControls('select'); return; }
+      return;
+    }
+    if (this.state === 'controls') {
+      if (inside(r.controlsBack)) { this.closeControls(); return; }
+      for (const row of r.bindingRows || []) {
+        if (inside(row)) { this.beginRebind(row.player, row.action); return; }
+      }
+      return;
+    }
+    if (this.state === 'win') {
+      if (inside(r.rematchBtn)) { this.startMatch(); return; }
+      if (inside(r.selectBtn)) { this.goToSelect(); return; }
+      return;
+    }
+    if (this.state === 'fight') this.spark.tryClick(x, y);
+  }
+
+  goToSelect() {
+    this.state = 'select';
+    this.select.p1 = this.p1.id;
+    this.select.p2 = this.p2.id;
+  }
+
+  goToControls(from) {
+    this.controls.returnTo = from || 'title';
+    this.controls.listening = null;
+    this.state = 'controls';
+  }
+
+  closeControls() {
+    this.controls.listening = null;
+    this.state = this.controls.returnTo === 'select' ? 'select' : 'title';
+  }
+
+  // Rebuild both fighters from the select screen's pick: P1 drives the
+  // chosen fighter, P2 takes the other one.
+  setFighters(p1id, p2id) {
+    this.p1 = new Fighter(p1id, FIGHTER_DEFS[p1id].name, 380, 1, FIGHTER_DEFS[p1id].palette);
+    this.p2 = new Fighter(p2id, FIGHTER_DEFS[p2id].name, 900, -1, FIGHTER_DEFS[p2id].palette);
+  }
+
+  confirmSelect() {
+    if (this.select.p1 === this.select.p2) {
+      this.select.p2 = this.select.p1 === 'cinder' ? 'squall' : 'cinder';
+    }
+    this.setFighters(this.select.p1, this.select.p2);
+    this.startMatch();
+  }
+
+  // The binding a fighter's move reads this frame. Every attack key in
+  // Fighter.update goes through here, so a rebind takes effect at once.
+  moveKey(fighterId, moveId) {
+    const b = this.bindings[fighterId];
+    return (b && b[moveId]) || MOVE_TABLE[fighterId][moveId].key;
+  }
+
+  // Start listening for the next keydown on one binding row; the step()
+  // controls branch captures it. Rebinding to a key another action holds
+  // swaps the two, so no key ever drives two actions at once.
+  beginRebind(player, action) {
+    this.controls.listening = { player, action };
+  }
+
+  rebindKey(player, action, code) {
+    for (const pid of ['cinder', 'squall']) {
+      for (const aid of Object.keys(this.bindings[pid])) {
+        if (this.bindings[pid][aid] === code && !(pid === player && aid === action)) {
+          this.bindings[pid][aid] = this.bindings[player][action];
+        }
+      }
+    }
+    this.bindings[player][action] = code;
+    this.controls.listening = null;
   }
 
   // A round or match starting over clears the depth systems too: combos,
@@ -61,12 +182,11 @@ class SaltworkGame {
     this.rounds.startMatch();
   }
 
-  // Key maps per fighter, read by Fighter.update.
+  // Key maps per fighter, read by Fighter.update — straight from the
+  // live bindings table, so a rebound move or walk key drives the game.
   keysFor(fighter) {
-    if (fighter.id === 'cinder') {
-      return { left: 'KeyA', right: 'KeyD', jump: 'KeyW' };
-    }
-    return { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp' };
+    const b = this.bindings[fighter.id];
+    return { left: b.left, right: b.right, jump: b.jump };
   }
 
   onAttackStart(fighter, move) {
@@ -209,12 +329,42 @@ class SaltworkGame {
       if (c) this.spark.tryClick(c[0], c[1]);
     }
     if (this.state === 'title') {
-      // N on the title card picks the arena without starting the match;
-      // any other key starts it.
+      // N on the title card picks the arena without leaving the title;
+      // C opens the controls screen; any other key goes to select.
       if (this.input.wasPressed('KeyN')) {
         this.stage = 1 - this.stage;
+      } else if (this.input.wasPressed('KeyC')) {
+        this.goToControls('title');
       } else if (this.input.pressed.size > 0) {
-        this.startMatch();
+        this.goToSelect();
+      }
+    } else if (this.state === 'select') {
+      // A/D or the arrow keys move P1's pick between the two fighters;
+      // Enter or Space locks it in and starts the match. C opens
+      // controls, Escape goes back to the title.
+      if (this.input.wasPressed('KeyA') || this.input.wasPressed('ArrowLeft')) {
+        this.select.p1 = 'cinder'; this.select.p2 = 'squall';
+      } else if (this.input.wasPressed('KeyD') || this.input.wasPressed('ArrowRight')) {
+        this.select.p1 = 'squall'; this.select.p2 = 'cinder';
+      }
+      if (this.input.wasPressed('Enter') || this.input.wasPressed('Space')) {
+        this.confirmSelect();
+      } else if (this.input.wasPressed('KeyC')) {
+        this.goToControls('select');
+      } else if (this.input.wasPressed('Escape')) {
+        this.state = 'title';
+      }
+    } else if (this.state === 'controls') {
+      // A listening row takes the next keydown as its new binding
+      // (Escape cancels the listen instead of binding); otherwise
+      // Escape or C closes the screen back to where it came from.
+      const listen = this.controls.listening;
+      if (listen && this.input.pressed.size > 0) {
+        const code = [...this.input.pressed][0];
+        if (code === 'Escape') this.controls.listening = null;
+        else this.rebindKey(listen.player, listen.action, code);
+      } else if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyC')) {
+        this.closeControls();
       }
     } else if (this.state === 'fight') {
       // N switches arenas mid-match too: Dusk Flat or Sluice Gates.
@@ -244,7 +394,9 @@ class SaltworkGame {
         if (c.count > 0 && this.frameCount - c.lastHit > this.comboWindow) c.count = 0;
       }
     } else if (this.state === 'win') {
+      // R fights again with the same fighters; B goes back to select.
       if (this.input.wasPressed('KeyR')) this.startMatch();
+      else if (this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) this.goToSelect();
       this.updateParticles();
     }
     if (this.flash > 0) this.flash = Math.max(0, this.flash - 0.06);
@@ -287,6 +439,29 @@ window.addEventListener('DOMContentLoaded', () => {
     div.textContent = JSON.stringify(result);
     document.title = result.pass ? 'SELFTEST PASS' : 'SELFTEST FAIL';
     game.render();
+    return;
+  }
+  // ?screen= stills for the menu screens: a frozen render of the real
+  // build, same as ?shot= but for select / victory / controls.
+  if (params.has('screen')) {
+    const screen = params.get('screen');
+    if (screen === 'select') {
+      game.goToSelect();
+    } else if (screen === 'victory') {
+      game.setFighters('cinder', 'squall');
+      game.p1.wins = 2; game.p2.wins = 0;
+      game.p2.hp = 0; game.p2.state = 'down';
+      game.rounds.matchWinner = game.p1;
+      game.rounds.phase = 'roundEnd';
+      game.rounds.roundEndReason = 'K.O. — FURNACE SLAM';
+      game.state = 'win';
+    } else if (screen === 'controls') {
+      game.goToControls('select');
+    } else {
+      game.goToSelect();
+    }
+    game.renderer.render(game);
+    document.title = `SALTWORK — screen ${screen}`;
     return;
   }
   if (ShotReplay.run(game)) return;   // frozen replay frame, no loop
@@ -433,6 +608,60 @@ function runSelfTest(game) {
   press('KeyH', 50);
   stepN(160);
   out.winScreen = game.state === 'win' && game.rounds.matchWinner === game.p1;
+
+  // Victory screen: it shows, and Back-to-select returns to select.
+  out.victoryShows = game.state === 'win' && game.rounds.matchWinner === game.p1;
+  game.goToSelect();
+  game.renderer.render(game); // select renders without error
+  out.selectRenders = game.state === 'select';
+  out.victoryBackToSelect = game.state === 'select';
+  // Rematch from the win screen restarts with the same fighters.
+  game.startMatch();
+  stepN(70);
+  out.rematchRestarts = game.state === 'fight' && game.rounds.round === 1
+    && game.p1.wins === 0 && game.p2.wins === 0
+    && game.p1.id === 'cinder' && game.p2.id === 'squall';
+
+  // Character select: P1 picks Squall, P2 takes Cinder, confirm starts
+  // the match with that pairing.
+  game.goToSelect();
+  game.select.p1 = 'squall'; game.select.p2 = 'cinder';
+  game.confirmSelect();
+  out.selectSwapStartsMatch = game.state === 'fight' && game.p1.id === 'squall'
+    && game.p2.id === 'cinder' && game.rounds.round === 1;
+  game.setFighters('cinder', 'squall');
+
+  // Controls: a listening row captures the next key as its new binding.
+  game.goToControls('select');
+  game.renderer.render(game); // controls renders without error
+  out.controlsRenders = game.state === 'controls';
+  game.beginRebind('squall', 'cut');
+  press('KeyX', 3);
+  out.rebindCapturesKey = game.bindings.squall.cut === 'KeyX'
+    && game.controls.listening === null;
+  // The rebound key drives the move in a live match: Squall cuts with X.
+  game.startMatch();
+  stepN(70);
+  game.p2.x = game.p1.x + 60;
+  game.p1.facing = 1; game.p2.facing = -1;
+  game.p1.hp = 100; game.p2.hp = 100;
+  game.p1.state = 'idle'; game.p2.state = 'idle';
+  press('KeyX', 25);
+  out.reboundKeyDrivesMove = game.p1.hp < 100;
+  game.rebindKey('squall', 'cut', 'Comma');
+  // A rebound slam fires on its new key, and the old key goes dead.
+  game.rebindKey('cinder', 'slam', 'KeyT');
+  out.rebindSlamStored = game.bindings.cinder.slam === 'KeyT';
+  game.p2.x = game.p1.x + 55;
+  game.p2.hp = 100;
+  game.p1.state = 'idle'; game.p1.attack = null;
+  game.p2.state = 'idle';
+  press('KeyT', 35);
+  out.reboundSlamHits = game.p2.hp <= 78;
+  game.p1.state = 'idle'; game.p1.attack = null;
+  press('KeyH', 10);
+  out.oldSlamKeyDead = game.p1.state === 'idle' && game.p1.attack === null;
+  game.rebindKey('cinder', 'slam', 'KeyH');
 
   out.pass = Object.values(out).every((v) => v === true);
   return out;

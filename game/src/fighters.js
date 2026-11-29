@@ -101,20 +101,22 @@ class Fighter {
         this.x += move * this.walkSpeed;
         this.state = 'walk';
       } else {
-        this.state = this.blocking ? 'idle' : 'idle';
+        this.state = 'idle';
       }
       if (input.wasPressed(keys.jump) && this.onGround) {
         this.vy = COMBAT.jumpVelocity;
         this.onGround = false;
       }
       // Attack keys, checked in move-table order; throw needs close range.
+      // Keys come from the live bindings table, not the move table's
+      // static key — a rebound key is what fires the move.
       const moves = MOVE_TABLE[this.id];
       for (const moveId of ['sweep', 'cut', 'lob', 'dash', 'slam', 'updraft']) {
         const m = moves[moveId];
-        if (m && input.wasPressed(m.key)) { this.startAttack(m); game.onAttackStart(this, m); break; }
+        if (m && input.wasPressed(game.moveKey(this.id, moveId))) { this.startAttack(m); game.onAttackStart(this, m); break; }
       }
       const throwMove = moves.throw;
-      if (this.state !== 'attack' && input.wasPressed(throwMove.key)) {
+      if (this.state !== 'attack' && input.wasPressed(game.moveKey(this.id, 'throw'))) {
         if (this.edgeGapTo(opponent) <= COMBAT.throwRange) {
           this.startAttack(throwMove);
           game.onAttackStart(this, throwMove);

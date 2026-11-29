@@ -59,25 +59,31 @@ class StageRenderer {
   }
 
   // The drifting salt spark: a small glowing coal with a pulsing ring, so
-  // it reads as something to click even at thumbnail size. It is only
-  // drawn while it drifts; once clicked it is spent until it comes back.
+  // it reads as something to click even at thumbnail size. The ring is
+  // drawn twice — a bright inner ring and a fainter outer one, both
+  // breathing with the frame count — because the dot alone is 2px in a
+  // shrunken still. It is only drawn while it drifts; once clicked it
+  // is spent until it comes back.
   drawSpark(ctx, game) {
     const s = game.spark;
     if (!s || s.state !== 'drift') return;
     const pulse = 0.6 + 0.4 * Math.sin(game.frameCount * 0.15);
-    const halo = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, 34);
+    const halo = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, 40);
     halo.addColorStop(0, `rgba(255, 240, 180, ${0.85 * pulse})`);
     halo.addColorStop(0.5, `rgba(255, 200, 90, ${0.35 * pulse})`);
     halo.addColorStop(1, 'rgba(255, 200, 90, 0)');
     ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(s.x, s.y, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(s.x, s.y, 40, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff3d6';
     ctx.beginPath(); ctx.arc(s.x, s.y, 8, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffd23f';
     ctx.beginPath(); ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = `rgba(255, 210, 63, ${0.9 * pulse})`;
+    ctx.strokeStyle = `rgba(255, 210, 63, ${0.95 * pulse})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 20 + 4 * pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 240, 180, ${0.55 * pulse})`;
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(s.x, s.y, 13 + 3 * pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(s.x, s.y, 28 + 4 * pulse, 0, Math.PI * 2); ctx.stroke();
   }
 
   // The geyser: a telegraph ring on the marked spot while it charges, then
@@ -669,24 +675,17 @@ class StageRenderer {
       ctx.lineTo(x - w / 2 - 4, feet - 36);
     }
     ctx.stroke();
-    // Hit flash that keeps the fighter recognisable: a thin warm wash
-    // over the body plus a bright ember rim traced round its outline.
-    // The core colour is never painted over, so Squall stays teal even
-    // at full flash and never washes out against the pale salt.
+    // Hit flash, rim-only: a bright gold rim traced round the body's own
+    // outline, and nothing else. No wash over the body at all, so each
+    // fighter keeps his core colours in the hit frame — Squall stays
+    // teal, Cinder stays iron — and the flash still reads at a glance.
     if (f.flashFrames > 0) {
       const k = f.flashFrames / 6;
       ctx.save();
       this.bodyPath(ctx, f);
-      ctx.clip();
-      ctx.globalAlpha = 0.30 * k;
-      ctx.fillStyle = '#ffb347';
-      ctx.fillRect(x - w / 2 - 8, top - 26, w + 16, h + 26);
-      ctx.restore();
-      ctx.save();
-      this.bodyPath(ctx, f);
-      ctx.globalAlpha = 0.9 * k;
+      ctx.globalAlpha = 0.95 * k;
       ctx.strokeStyle = '#ffd23f';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 6;
       ctx.stroke();
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -861,6 +860,10 @@ class StageRenderer {
   }
 
   drawHud(ctx, game) {
+    // No HUD on the menu screens: the gauges and timer would sit behind
+    // the select title and the controls panel. The win screen keeps it —
+    // the final bars and pips are the match result.
+    if (game.state === 'select' || game.state === 'controls') return;
     // Segmented iron pressure gauges with rivets.
     this.drawGauge(ctx, game, 48, 28, 472, 36, game.p1.hp, COMBAT.maxHp, '#ff7a1a', false, game.p1);
     this.drawGauge(ctx, game, 1280 - 48 - 472, 28, 472, 36, game.p2.hp, COMBAT.maxHp, '#2ec4b6', true, game.p2);
@@ -958,6 +961,16 @@ class StageRenderer {
   drawOverlays(ctx, game) {
     const phase = game.rounds.phase;
     ctx.textAlign = 'center';
+    if (game.state === 'select') {
+      this.drawSelect(ctx, game);
+      ctx.textAlign = 'left';
+      return;
+    }
+    if (game.state === 'controls') {
+      this.drawControls(ctx, game);
+      ctx.textAlign = 'left';
+      return;
+    }
     if (game.state === 'title') {
       ctx.fillStyle = 'rgba(35, 33, 30, 0.55)';
       ctx.fillRect(0, 0, 1280, 720);
@@ -976,10 +989,13 @@ class StageRenderer {
       ctx.fillStyle = '#ffd23f';
       ctx.font = 'bold 20px monospace';
       ctx.fillText(game.stage === 0 ? 'STAGE: DUSK FLAT' : 'STAGE: SLUICE GATES', 640, 508);
+      ctx.fillStyle = '#f4f1e6';
+      ctx.font = '20px monospace';
+      ctx.fillText('C — CONTROLS (REBIND KEYS) · N — SWITCH STAGE', 640, 540);
       ctx.fillStyle = '#ffd23f';
       ctx.font = 'bold 24px monospace';
-      ctx.fillText(game.blinkOn ? 'CLICK OR PRESS ANY KEY TO START' : '', 640, 548);
-    } else if (phase === 'intro') {
+      ctx.fillText(game.blinkOn ? 'CLICK OR PRESS ANY KEY — CHOOSE YOUR FIGHTER' : '', 640, 580);
+    } else if (phase === 'intro' && game.state !== 'win') {
       ctx.fillStyle = 'rgba(35, 33, 30, 0.45)';
       ctx.fillRect(0, 300, 1280, 90);
       ctx.fillStyle = '#fff3d6';
@@ -988,7 +1004,7 @@ class StageRenderer {
       ctx.font = 'bold 26px monospace';
       ctx.fillStyle = '#ffb347';
       ctx.fillText('FIGHT!', 640, 380);
-    } else if (phase === 'roundEnd') {
+    } else if (phase === 'roundEnd' && game.state !== 'win') {
       const winner = game.rounds.roundWinner;
       if (winner) {
         // No banner bar behind the text: the headline and the K.O. line
@@ -1014,14 +1030,237 @@ class StageRenderer {
       ctx.fillRect(0, 0, 1280, 720);
       ctx.fillStyle = winner.id === 'cinder' ? '#ff7a1a' : '#2ec4b6';
       ctx.font = 'bold 72px monospace';
-      ctx.fillText(`${winner.name} WINS THE DUEL`, 640, 320);
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#23211e';
+      ctx.strokeText(`${winner.name} WINS THE DUEL`, 640, 300);
+      ctx.fillText(`${winner.name} WINS THE DUEL`, 640, 300);
       ctx.fillStyle = '#f4f1e6';
       ctx.font = '24px monospace';
-      ctx.fillText(`${game.p1.wins} — ${game.p2.wins}  ·  the salt keeps the score`, 640, 380);
-      ctx.fillStyle = '#ffd23f';
-      ctx.font = 'bold 24px monospace';
-      ctx.fillText(game.blinkOn ? 'PRESS R TO FIGHT AGAIN' : '', 640, 450);
+      ctx.fillText(`${game.p1.wins} — ${game.p2.wins}  ·  ${game.rounds.roundEndReason || 'best of three'}`, 640, 352);
+      ctx.fillStyle = '#fff3d6';
+      ctx.font = '20px monospace';
+      ctx.fillText('the salt keeps the score', 640, 388);
+      // Two working buttons: rematch with the same fighters, or back to
+      // character select. Click zones are recorded for the click handler.
+      game.uiRects.rematchBtn = { x: 390, y: 440, w: 220, h: 64 };
+      game.uiRects.selectBtn = { x: 670, y: 440, w: 220, h: 64 };
+      this.drawButton(ctx, game.uiRects.rematchBtn, 'REMATCH  (R)', '#ff7a1a');
+      this.drawButton(ctx, game.uiRects.selectBtn, 'SELECT  (B)', '#2ec4b6');
     }
+    ctx.textAlign = 'left';
+  }
+
+  // A labelled button: filled block, dark outline, centred bold text.
+  drawButton(ctx, box, label, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = '#23211e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.fillStyle = '#23211e';
+    ctx.font = 'bold 22px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, box.x + box.w / 2, box.y + box.h / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // A fighter portrait for the select cards: the same silhouette and
+  // colours as the in-fight body, drawn large enough to tell apart.
+  drawSelectPortrait(ctx, id, cx, cy, s) {
+    const p = id === 'cinder'
+      ? { main: '#4a4f55', dark: '#2b2e33', trim: '#d8a24a', light: '#ff7a1a' }
+      : { main: '#2e7f7a', dark: '#1e4f4c', trim: '#2ec4b6', light: '#f4f1e6' };
+    ctx.save();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#23211e';
+    if (id === 'cinder') {
+      ctx.fillStyle = p.main;
+      ctx.beginPath();
+      ctx.moveTo(cx - 55 * s, cy + 70 * s);
+      ctx.lineTo(cx - 59 * s, cy - 16 * s);
+      ctx.lineTo(cx - 49 * s, cy - 44 * s);
+      ctx.lineTo(cx + 49 * s, cy - 44 * s);
+      ctx.lineTo(cx + 59 * s, cy - 16 * s);
+      ctx.lineTo(cx + 55 * s, cy + 70 * s);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.trim;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.arc(cx + 8 * s, cy - 24 * s + i * 24 * s, 4 * s, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = p.dark;
+      ctx.fillRect(cx - 16 * s, cy - 72 * s, 32 * s, 26 * s);
+      ctx.strokeRect(cx - 16 * s, cy - 72 * s, 32 * s, 26 * s);
+      ctx.fillStyle = '#ff7a1a';
+      ctx.fillRect(cx - 4 * s, cy - 64 * s, 8 * s, 5 * s);
+      ctx.strokeStyle = '#6b4a2a';
+      ctx.lineWidth = 6 * s;
+      ctx.beginPath(); ctx.moveTo(cx + 40 * s, cy - 6 * s); ctx.lineTo(cx + 92 * s, cy + 28 * s); ctx.stroke();
+      ctx.fillStyle = '#9aa0a8';
+      ctx.strokeStyle = '#23211e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + 92 * s, cy + 12 * s);
+      ctx.lineTo(cx + 118 * s, cy + 20 * s);
+      ctx.lineTo(cx + 126 * s, cy + 40 * s);
+      ctx.lineTo(cx + 106 * s, cy + 58 * s);
+      ctx.lineTo(cx + 92 * s, cy + 44 * s);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillStyle = p.main;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 78 * s);
+      ctx.lineTo(cx - 41 * s, cy + 66 * s);
+      ctx.lineTo(cx + 41 * s, cy + 66 * s);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.light;
+      ctx.fillRect(cx - 14 * s, cy - 34 * s, 20 * s, 18 * s);
+      ctx.strokeRect(cx - 14 * s, cy - 34 * s, 20 * s, 18 * s);
+      ctx.fillStyle = p.dark;
+      ctx.beginPath(); ctx.arc(cx, cy - 86 * s, 15 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.trim;
+      ctx.beginPath();
+      ctx.moveTo(cx - 15 * s, cy - 92 * s); ctx.lineTo(cx + 15 * s, cy - 92 * s); ctx.lineTo(cx, cy - 112 * s);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = p.trim;
+      ctx.lineWidth = 7 * s;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10 * s, cy - 52 * s);
+      ctx.lineTo(cx - 44 * s, cy - 44 * s);
+      ctx.lineTo(cx - 70 * s, cy - 56 * s);
+      ctx.stroke();
+      ctx.fillStyle = p.light;
+      ctx.strokeStyle = '#23211e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + 30 * s, cy - 30 * s);
+      ctx.quadraticCurveTo(cx + 64 * s, cy - 26 * s, cx + 92 * s, cy - 40 * s);
+      ctx.quadraticCurveTo(cx + 64 * s, cy - 14 * s, cx + 30 * s, cy - 18 * s);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Character select: two portrait cards with names, taglines and the
+  // three-move list with live key labels, plus FIGHT and CONTROLS.
+  drawSelect(ctx, game) {
+    ctx.fillStyle = 'rgba(35, 33, 30, 0.55)';
+    ctx.fillRect(0, 0, 1280, 720);
+    ctx.fillStyle = '#fff3d6';
+    ctx.font = 'bold 52px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CHOOSE YOUR FIGHTER', 640, 96);
+    ctx.fillStyle = '#ffb347';
+    ctx.font = '20px monospace';
+    ctx.fillText('P1 PICKS — P2 TAKES THE OTHER FIGHTER', 640, 128);
+    const cards = [
+      { id: 'cinder', x: 180, label: 'P1' },
+      { id: 'squall', x: 700, label: 'P2' },
+    ];
+    game.uiRects.cinderCard = { x: 180, y: 150, w: 400, h: 400 };
+    game.uiRects.squallCard = { x: 700, y: 150, w: 400, h: 400 };
+    for (const card of cards) {
+      const picked = game.select.p1 === card.id;
+      const other = game.select.p2 === card.id;
+      ctx.fillStyle = '#2b2e33';
+      ctx.fillRect(card.x, 150, 400, 400);
+      ctx.strokeStyle = picked ? '#ffd23f' : '#8a7f66';
+      ctx.lineWidth = picked ? 5 : 3;
+      ctx.strokeRect(card.x, 150, 400, 400);
+      this.drawSelectPortrait(ctx, card.id, card.x + 200, 270, 0.85);
+      const def = FIGHTER_DEFS[card.id];
+      ctx.fillStyle = picked ? '#ffd23f' : '#f4f1e6';
+      ctx.font = 'bold 36px monospace';
+      ctx.fillText(def.name, card.x + 200, 420);
+      ctx.fillStyle = '#ffb347';
+      ctx.font = '18px monospace';
+      ctx.fillText(def.tag, card.x + 200, 444);
+      // The three-move list with the keys that fire them right now.
+      const moves = MOVE_TABLE[card.id];
+      const order = card.id === 'cinder' ? ['sweep', 'lob', 'slam'] : ['cut', 'dash', 'updraft'];
+      ctx.fillStyle = '#f4f1e6';
+      ctx.font = '19px monospace';
+      ctx.textAlign = 'left';
+      let my = 470;
+      for (const mid of order) {
+        const m = moves[mid];
+        ctx.fillText(`${keyLabel(game.moveKey(card.id, mid))}  ${m.name}`, card.x + 36, my);
+        my += 24;
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#8a7f66';
+      ctx.font = '16px monospace';
+      ctx.fillText(picked ? '★ P1 — YOUR FIGHTER' : (other ? 'P2 — THE RIVAL' : ''), card.x + 200, 544);
+    }
+    game.uiRects.fightBtn = { x: 440, y: 580, w: 220, h: 60 };
+    game.uiRects.controlsBtn = { x: 700, y: 580, w: 220, h: 60 };
+    this.drawButton(ctx, game.uiRects.fightBtn, 'FIGHT!  (ENTER)', '#ff7a1a');
+    this.drawButton(ctx, game.uiRects.controlsBtn, 'CONTROLS  (C)', '#2ec4b6');
+    ctx.fillStyle = '#f4f1e6';
+    ctx.font = '18px monospace';
+    ctx.fillText('A / D OR ← / → TO PICK · CLICK A CARD TO CHOOSE · ESC FOR TITLE', 640, 680);
+    ctx.textAlign = 'left';
+  }
+
+  // Controls screen: every binding as a row; click one, then press a key.
+  drawControls(ctx, game) {
+    ctx.fillStyle = 'rgba(35, 33, 30, 0.72)';
+    ctx.fillRect(0, 0, 1280, 720);
+    ctx.fillStyle = '#fff3d6';
+    ctx.font = 'bold 44px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CONTROLS', 640, 84);
+    ctx.fillStyle = '#ffb347';
+    ctx.font = '20px monospace';
+    ctx.fillText(game.controls.listening
+      ? 'PRESS A KEY FOR THE HIGHLIGHTED BINDING — ESC CANCELS'
+      : 'CLICK A BINDING, THEN PRESS ITS NEW KEY', 640, 118);
+    const rows = [];
+    const cols = [
+      { player: 'cinder', x: 180, title: 'CINDER — P1' },
+      { player: 'squall', x: 700, title: 'SQUALL — P2' },
+    ];
+    const actions = [
+      ['left', 'MOVE LEFT'], ['right', 'MOVE RIGHT'], ['jump', 'JUMP'],
+    ];
+    for (const col of cols) {
+      ctx.fillStyle = col.player === 'cinder' ? '#ff7a1a' : '#2ec4b6';
+      ctx.font = 'bold 24px monospace';
+      ctx.fillText(col.title, col.x + 200, 158);
+      const list = actions.slice();
+      const order = col.player === 'cinder' ? ['sweep', 'lob', 'slam'] : ['cut', 'dash', 'updraft'];
+      for (const mid of order) list.push([mid, MOVE_TABLE[col.player][mid].name.toUpperCase()]);
+      list.push(['throw', 'SALT THROW']);
+      let ry = 180;
+      for (const [action, label] of list) {
+        const box = { x: col.x, y: ry, w: 400, h: 44, player: col.player, action };
+        rows.push(box);
+        const listening = game.controls.listening
+          && game.controls.listening.player === col.player
+          && game.controls.listening.action === action;
+        ctx.fillStyle = listening ? '#ffd23f' : '#3a3f44';
+        ctx.fillRect(box.x, box.y, box.w, box.h);
+        ctx.strokeStyle = listening ? '#23211e' : '#8a7f66';
+        ctx.lineWidth = listening ? 4 : 2;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.fillStyle = listening ? '#23211e' : '#f4f1e6';
+        ctx.font = '19px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(label, box.x + 16, box.y + 29);
+        ctx.textAlign = 'right';
+        ctx.font = 'bold 20px monospace';
+        ctx.fillText(listening ? 'PRESS A KEY…' : keyLabel(game.bindings[col.player][action]), box.x + box.w - 16, box.y + 29);
+        ctx.textAlign = 'center';
+        ry += 54;
+      }
+    }
+    game.uiRects.bindingRows = rows;
+    game.uiRects.controlsBack = { x: 530, y: 626, w: 220, h: 54 };
+    this.drawButton(ctx, game.uiRects.controlsBack, 'BACK  (ESC)', '#d8c9a3');
     ctx.textAlign = 'left';
   }
 }
