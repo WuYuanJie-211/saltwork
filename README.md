@@ -32,6 +32,8 @@ writes `dossier.json` with the vendored make.fun library. The four screenshots
 are pause frames of one shared replay (`?shot=` in `game/src/shots.js`):
 neutral, lob, slam, ko — one bout, so Cinder's health falls 100 → 88 → 72
 across the set while Squall's ribbon cut connects in the lob frame.
+The stills hold the clock at 60 — staging for the screenshots; the live
+game clock ticks down normally during play.
 
 ## Source outline
 
